@@ -25,26 +25,25 @@ IDs in the export and provide the mapping for the baseline audit.
 | `Displacements.csv` | `NodeID,Ux,Uy,Uz` | One row per node. Use global components in m. |
 | `StrainEnergy.csv` | `ElementID,StrainEnergy` | One row per solid element. Use integrated elastic strain energy in J. |
 | `Volume.csv` | `ElementID,Volume` | One row per solid element. Use undeformed volume in m³. |
-| `AppliedForces.csv` | `NodeID,Fx,Fy,Fz` | One row per loaded node in N. Report actual applied loads in global coordinates. Zero-force nodes may be omitted. |
-| `Reactions.csv` | `Fx,Fy,Fz` | One row with the summed clamp reaction in global N. |
 | `DesignParameters.csv` | `Name,P1,P2` | Existing summary. `P1` is maximum displacement in mm and `P2` is total mass in kg. |
-| `AnsysSolved.csv` | `RunToken,LoadStep,Substep` | One row. Copy the token from `AnsysRequest.csv`, use load step `1`, and give the final converged substep number. Write this file last. |
 
-The executable writes `AnsysRequest.csv` before each Workbench invocation.
-Generate the six data files anew for every solve. The reader checks their
-timestamps against the request and verifies the returned token. Keep the
-existing stress and deformation exports for the reference comparison.
+Generate the four files anew from the same final converged result set and
+finish exporting before the Workbench batch command exits. The executable
+records the solve start internally and rejects output files that predate it.
+Keep the existing stress and deformation exports for the reference comparison.
 
 For the first baseline, save Mechanical's solver input `ds.dat` and solver
 output or an equivalent record of the solid types, element connectivity,
 actual KEYOPT values, result set, and units. The C3D8 INP alone cannot identify
 the formulation Workbench actually solved. [ANSYS SOLID185 element reference](https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SOLID185.html)
 
-The C path checks the force vector at every node, resultant reaction balance,
-`F·u` against twice the integrated elastic strain energy, and `ρV` against
-reported mass. The initial consistency thresholds are 0.1% for each global
-check. The fixed-force SED path uses Pa for `sed_value`. The legacy pressure
-path retains its prior result format and settings.
+The C path uses the same nodal forces it wrote to the INP. It checks `F·u`
+against twice the integrated elastic strain energy and `ρV` against reported
+mass. The initial tolerance is 0.1% for each comparison. During baseline
+commissioning, inspect the imported load in Workbench and use the clamp
+reaction as an optional equilibrium check. The fixed-force SED path uses Pa
+for `sed_value`. The legacy pressure path retains its prior result format
+and settings.
 
 ## Implementation status
 
@@ -66,7 +65,8 @@ path retains its prior result format and settings.
 - [ ] Export integrated elastic strain energy per element: `StrainEnergy.csv` (`ElementID,StrainEnergy`). Do not substitute nodally averaged SED.
 - [ ] Export undeformed element volume: `Volume.csv` (`ElementID,Volume`).
 - [ ] Retain existing equivalent stress, maximum deformation and total mass outputs.
-- [ ] Obtain actual applied nodal force vectors from the ANSYS loading definition; include all applied forces relevant to the benchmark, not support reactions.
+- [x] Reuse the prescribed nodal force vectors written to the INP.
+- [ ] Confirm Workbench applies the prescribed nodal loads during baseline commissioning.
 - [ ] For the initial cantilever benchmark, use fixed nodal loads and homogeneous displacement constraints; freeze the loaded node correspondence and force weights across designs. Do not silently change production pressure-load behavior.
 - [ ] Verify ANSYS node/element IDs against the IRIT INP IDs; establish explicit correspondence if ANSYS renumbers the mesh.
 - [ ] Verify consistent units for coordinates, displacements, forces, material properties, energy and volume. Record the actual ANSYS element type, connectivity and KEYOPT settings.
@@ -92,7 +92,7 @@ Relevant existing functions may include `ReadSimulationData()`, `ReadINP()`, `In
 - [ ] Aggregate volume and energy per subtile; calculate volume-weighted SED: `SED_i = sum(Energy_e) / sum(Volume_e)`.
 - [ ] Calculate compliance: `C = sum_j(Fx_j*Ux_j + Fy_j*Uy_j + Fz_j*Uz_j)`.
 - [ ] Calculate total volume `V = sum_e Volume_e` and mass `M = rho*V` for constant density. Count each physical element once.
-- [ ] Compare calculated mass against ANSYS; check reaction/load balance and `C ≈ 2*sum_e Energy_e` for the linear-elastic fixed-force benchmark with zero prescribed displacements.
+- [ ] Compare calculated mass against ANSYS and verify `C ≈ 2*sum_e Energy_e` for the linear-elastic fixed-force benchmark with zero prescribed displacements. Use clamp reactions as an optional baseline equilibrium diagnostic.
 - [ ] Archive new result files per iteration.
 
 **Gate:** stages 1–3 must work with the existing SED update before changing the optimization algorithm.

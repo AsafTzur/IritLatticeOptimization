@@ -20,8 +20,8 @@ thicknesses over repeated iterations.
   initializes, populates, validates, and releases `OptConfigStruct` inputs.
 - `legacy_fea.c/.h`: removable compatibility module containing the CalculiX
   backend and the temporary configuration-driven ANSYS INP additions.
-- `ansys_results.c`: private importer and consistency checks for the optional
-  fixed-force ANSYS cantilever validation path.
+- `ansys_results.c`: private solver result readers for the fixed-force ANSYS
+  CSV bundle, the legacy SED and volume tables, and the design summary CSV.
 - `opt_config.txt`: editable run, material, optimization, and path settings.
 
 The `t1` directory contains older comparison copies. It is not a substitute

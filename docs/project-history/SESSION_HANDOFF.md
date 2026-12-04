@@ -10,9 +10,25 @@ and the [result contract](../IRIT_MMA_ANSYS_TODO.md#fixed-force-ansys-result-con
 
 `legacy_fea.c` generates frozen nodal loads from the centered tip face band.
 `ansys_results.c` validates fresh solver CSVs, mesh IDs, force work, energy,
-volume, mass, and reactions. `test.c` checks and archives the solved design
+volume, and mass. `test.c` checks and archives the solved design
 before the legacy SED update and records compliance and volume ratios. The
 config schema/parser and the cantilever example expose the fixed-force path.
+
+The user confirmed that the code already specifies the loaded nodes and
+magnitudes. Compliance now uses those stored nodal forces. The exporter
+needs only `Displacements.csv`, `StrainEnergy.csv`, `Volume.csv`, and the
+existing `DesignParameters.csv`. It exports the final converged set before
+the batch command exits. File timestamps are checked against solver launch.
+The rebuilt Release x64 fixture completed two iterations on the four-file
+contract and rejected the case that reused the previous volume file.
+
+The subsequent result-reader cleanup moved the legacy SED, volume, and
+design summary readers into `ansys_results.c`. The module populates FE
+element results by mesh ID. `test.c` owns subtile aggregation and the
+iteration loop, and `legacy_fea.c` checks INP correspondence before solving.
+The Release x64 build and synthetic fixtures passed. A sparse legacy-table
+comparison against the prior executable reproduced the thickness CSVs and
+summary values.
 
 Ran `.build/ansys-mma/build.cmd` and `run-fixtures.py`. Release x64 built
 with NLopt. The installed Visual Studio project also built with

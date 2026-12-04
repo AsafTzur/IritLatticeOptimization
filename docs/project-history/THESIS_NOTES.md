@@ -198,10 +198,11 @@ this setup.
 ## Evidence still needed
 
 - For the fixed-load ANSYS cantilever, compare force work, twice integrated
-  elastic strain energy, reaction balance, and mass computed from undeformed
-  element volumes. Synthetic files exercised these checks on two IRIT meshes
-  after an SED update and kept the same nodal forces. The synthetic results
-  do not establish ANSYS element-formulation or sensitivity accuracy.
+  elastic strain energy, and mass computed from undeformed element volumes.
+  Clamp reaction balance can help diagnose the first Workbench model. The
+  force-work check uses the load vector prescribed by the optimizer.
+  Synthetic files exercised the import on two IRIT meshes after an SED update.
+  Live ANSYS element-formulation and sensitivity checks remain pending.
 
 - Reproducible build command and compiler/linker configuration.
 - Baseline single-body and multi-body input datasets.

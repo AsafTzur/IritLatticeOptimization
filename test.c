@@ -84,7 +84,7 @@ typedef enum OptElementOwnerType {
 typedef struct OptNodeStruct {
     int Id;
     CagdRType X, Y, Z;
-    CagdRType Displacement[3], AppliedForce[3];
+    CagdRType Displacement[3];
     CagdRType FixedForceY;
 } OptNodeStruct;
 
@@ -161,12 +161,6 @@ typedef struct OptLatticeModelStruct {
     CagdBType FEMTopologyBound;
     CagdBType NeighboursBuilt;
 } OptLatticeModelStruct;
-
-typedef struct OptScalarFieldStruct {
-    CagdRType *Values;
-    CagdBType *HasValue;
-    int Capacity;
-} OptScalarFieldStruct;
 
 /***************************************************************************
 *                  Legacy IRIT CSV / Microstructure State.                 *
@@ -250,7 +244,7 @@ struct OptWorkflowStateStruct {
     CagdRType LastThicknessChange;
     CagdRType Compliance, TotalVolume, BaselineCompliance, BaselineVolume;
     CagdBType AnsysForcesBuilt;
-    char AnsysResultToken[OPT_MAX_NAME];
+    FILETIME AnsysSolveStarted;
     int ConsecutiveSmallChanges;
     int CurrentIteration;
     CagdBType FinishReasonWritten;
@@ -262,8 +256,6 @@ struct OptWorkflowStateStruct {
 
     OptFEMModelStruct FEM;
     OptLatticeModelStruct Lattice;
-    OptScalarFieldStruct SedData;
-    OptScalarFieldStruct VolumeData;
 
     /* Geometry-generation adapter.  The optimization model itself remains
      * one unified logical U/V/W lattice regardless of macro-body count. */
@@ -300,9 +292,6 @@ static int OrganizeResults(OptWorkflowStateStruct *Opt,
 static int OptWriteFinishReason(OptWorkflowStateStruct *Opt,
                                 const char *Reason,
                                 int Iter);
-static int ReadLastRowOfDesignParameters(const char *FileName,
-                                         CagdRType *Deflection,
-                                         CagdRType *Mass);
 
 /* Optimization. */
 static void UpdateTileAnalysisData(OptWorkflowStateStruct *Opt);
@@ -388,10 +377,8 @@ static int OptLoadDefMap(OptWorkflowStateStruct *Opt);
 static void OptWriteCsvHeader(FILE *F, const OptWorkflowStateStruct *Opt);
 static int OptReadCsvHeader(FILE *F, const OptWorkflowStateStruct *Opt);
 
-/* Simulation data. */
+/* Mesh and thickness data. */
 static int ReadINP(OptFEMModelStruct *FEM, const char *INPPath);
-static int ReadSimulationData(const char *FileName,
-                              OptScalarFieldStruct *Field);
 static CagdRType *ReadTileData(const OptWorkflowStateStruct *Opt,
                                const char *FileName,
                                int ExpectedCount);
@@ -411,15 +398,6 @@ static int FEMNodePush(OptFEMModelStruct *FEM,
                        const OptNodeStruct *Node);
 static int FEMElementPush(OptFEMModelStruct *FEM,
                           const OptElementStruct *Elem);
-static void ScalarFieldReset(OptScalarFieldStruct *Field);
-static int ScalarFieldEnsureCapacity(OptScalarFieldStruct *Field,
-                                     int RequiredId);
-static void ScalarFieldSet(OptScalarFieldStruct *Field,
-                           int Id,
-                           CagdRType Value);
-static CagdBType ScalarFieldTryGet(const OptScalarFieldStruct *Field,
-                                   int Id,
-                                   CagdRType *Value);
 
 /* Configuration ownership. */
 static int OptCopyConfigToWorkflow(const OptConfigStruct *Config,
@@ -737,7 +715,7 @@ static int RunIRITIntegrated(OptWorkflowStateStruct *Opt, int Mode)
 }
 
 /***************************************************************************
-*             Legacy solver and INP-analysis compatibility.             *
+*                    Solver result import and adapters.                    *
 ***************************************************************************/
 #include "ansys_results.c"
 #include "legacy_fea.c"
@@ -761,9 +739,6 @@ static int ProcessIterationData(OptWorkflowStateStruct *Opt, int Iter)
     CagdRType *PrevThickness;
     char TargetBaseFolder[OPT_MAX_PATH];
 
-    ScalarFieldReset(&Opt -> SedData);
-    ScalarFieldReset(&Opt -> VolumeData);
-
     OptPathJoin(TargetBaseFolder,
                 sizeof(TargetBaseFolder),
                 Opt -> Config.BaseFolder,
@@ -778,12 +753,9 @@ static int ProcessIterationData(OptWorkflowStateStruct *Opt, int Iter)
                          Iter))
         return -1;
 
-    if (Opt -> Config.AnsysFixedForceY == 0.0) {
-        if (!ReadSimulationData(Opt -> Config.SedFile, &Opt -> SedData))
-            OptFatalF("Failed to parse SED file: %s", Opt -> Config.SedFile);
-        if (!ReadSimulationData(Opt -> Config.VolumeFile, &Opt -> VolumeData))
-            OptFatalF("Failed to parse volume file: %s", Opt -> Config.VolumeFile);
-    }
+    if (Opt -> Config.AnsysFixedForceY == 0.0 &&
+        !ReadLegacyElementResults(Opt))
+        return -1;
 
     PrevThickness = ReadTileData(Opt,
                                  Opt -> Config.DataNewFile,
@@ -945,9 +917,9 @@ static int OrganizeResults(OptWorkflowStateStruct *Opt,
             return FALSE;
     }
 
-    if (!ReadLastRowOfDesignParameters(Opt -> Config.DesignParametersFile,
-                                       &Opt -> MaxDef,
-                                       &Opt -> Mass)) {
+    if (Opt -> Config.AnsysFixedForceY == 0.0 &&
+        !ReadLastRowOfDesignParameters(Opt -> Config.DesignParametersFile,
+                                       &Opt -> MaxDef, &Opt -> Mass)) {
         fprintf(stderr,
                 "Failed to read design parameters CSV: %s\n",
                 Opt -> Config.DesignParametersFile);
@@ -1002,70 +974,12 @@ static int OrganizeResults(OptWorkflowStateStruct *Opt,
 }
 
 /***************************************************************************
-* DESCRIPTION:                                                             *
-*   Reads the design-parameter summary that was produced by the solver.    *
-*                                                                          *
-* PARAMETERS:                                                              *
-*   FileName:   CSV file to parse.                                         *
-*   Deflection: Location to store the last deflection value.               *
-*   Mass:       Location to store the last mass value.                     *
-*                                                                          *
-* RETURN VALUE:                                                            *
-*   int: TRUE if the file was parsed successfully, FALSE otherwise.        *
-***************************************************************************/
-
-static int ReadLastRowOfDesignParameters(const char *FileName,
-                                         CagdRType *Deflection,
-                                         CagdRType *Mass)
-{
-    FILE *F;
-    char Line[OPT_MAX_LINE];
-    CagdRType LastDef = 0.0;
-    CagdRType LastMass = 0.0;
-
-    F = fopen(FileName, "r");
-    if (F == NULL)
-        return 0;
-
-    while (fgets(Line, sizeof(Line), F) != NULL) {
-        char *P = OptTrim(Line);
-        char *Tok;
-        int Col = 0;
-        char *Parts[4] = { NULL, NULL, NULL, NULL };
-
-        if (*P == '\0' || *P == '#' || strncmp(P, "Name", 4) == 0)
-            continue;
-
-        Tok = strtok(P, ",");
-        while (Tok != NULL && Col < 4) {
-            Parts[Col++] = Tok;
-            Tok = strtok(NULL, ",");
-        }
-
-        if (Col >= 3) {
-            CagdRType TmpDef, TmpMass;
-            if (OptParseReal(Parts[1], &TmpDef) &&
-                OptParseReal(Parts[2], &TmpMass)) {
-                LastDef = TmpDef;
-                LastMass = TmpMass;
-            }
-        }
-    }
-
-    fclose(F);
-    *Deflection = LastDef;
-    *Mass = LastMass;
-    return 1;
-}
-
-/***************************************************************************
 *                      Optimization and Design Update                       *
 ***************************************************************************/
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
-*   Refreshes the persistent lattice tile model with data from the current      *
-*   ANSYS solution.  Topology and thickness are preserved.                  *
+*   Aggregates the imported element results into their lattice subtiles.    *
 *                                                                          *
 * PARAMETERS:                                                              *
 *   Opt: Active optimization workflow state.                               *
@@ -1082,20 +996,6 @@ static void UpdateTileAnalysisData(OptWorkflowStateStruct *Opt)
 
     /* Only solver-result fields change between iterations. */
     ClearTileAnalysisData(Opt);
-
-    for (I = 0; Opt -> Config.AnsysFixedForceY == 0.0 &&
-                I < Opt -> FEM.ElementCount; ++I) {
-        CagdRType SedVal = 0.0;
-        CagdRType VolVal = 0.0;
-        OptElementStruct *Elem = &Opt -> FEM.Elements[I];
-
-        Elem -> SED = ScalarFieldTryGet(&Opt -> SedData, Elem -> Id, &SedVal)
-            ? SedVal : 0.0;
-        Elem -> Volume = ScalarFieldTryGet(&Opt -> VolumeData, Elem -> Id, &VolVal)
-            ? VolVal : 0.0;
-        Elem -> StrainEnergy = Elem -> SED * Elem -> Volume;
-        Elem -> ComplianceContribution = 2.0 * Elem -> StrainEnergy;
-    }
 
     /* Aggregate the already-bound elements into each persistent subtile. */
     for (I = 0; I < Opt -> Lattice.TileCount; ++I) {
@@ -3718,57 +3618,6 @@ static int ReadINP(OptFEMModelStruct *FEM, const char *INPPath)
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
-*   Reads a tab-separated scalar simulation file into an indexed field.    *
-*                                                                          *
-* PARAMETERS:                                                              *
-*   FileName: Input file to parse.                                         *
-*   Field:    Scalar field to populate.                                    *
-*                                                                          *
-* RETURN VALUE:                                                            *
-*   int: TRUE if the file was parsed successfully, FALSE otherwise.        *
-***************************************************************************/
-
-static int ReadSimulationData(const char *FileName, OptScalarFieldStruct *Field)
-{
-    FILE *F;
-    char Line[OPT_MAX_LINE];
-    int HeaderSkipped = 0;
-
-    F = fopen(FileName, "r");
-    if (F == NULL)
-        return 0;
-
-    while (fgets(Line, sizeof(Line), F) != NULL) {
-        char *P = OptTrim(Line);
-        char *IdTok;
-        char *ValTok;
-        int Id;
-        CagdRType Val;
-
-        if (!HeaderSkipped) {
-            HeaderSkipped = 1;
-            continue;
-        }
-
-        if (*P == '\0')
-            continue;
-
-        IdTok = strtok(P, "\t");
-        ValTok = strtok(NULL, "\t");
-        if (IdTok == NULL || ValTok == NULL)
-            continue;
-
-        Id = atoi(OptTrim(IdTok));
-        Val = (CagdRType)atof(OptTrim(ValTok));
-        ScalarFieldSet(Field, Id, Val);
-    }
-
-    fclose(F);
-    return 1;
-}
-
-/***************************************************************************
-* DESCRIPTION:                                                             *
 *   Reads the legacy thickness CSV file into a dense array of thickness    *
 * values.                                                                  *
 *                                                                          *
@@ -3843,8 +3692,6 @@ static int InitializeWorkflowState(OptWorkflowStateStruct *Opt)
     OptMakeRunFolderName(Opt -> FolderName);
     IRIT_ZAP_MEM(&Opt -> FEM, sizeof(Opt -> FEM));
     IRIT_ZAP_MEM(&Opt -> Lattice, sizeof(Opt -> Lattice));
-    IRIT_ZAP_MEM(&Opt -> SedData, sizeof(Opt -> SedData));
-    IRIT_ZAP_MEM(&Opt -> VolumeData, sizeof(Opt -> VolumeData));
 
     Opt -> LastThicknessChange = 1.0e30;
     Opt -> ConsecutiveSmallChanges = 0;
@@ -4165,8 +4012,6 @@ static void FreeWorkflowState(OptWorkflowStateStruct *Opt)
     int B, D;
 
     FEMModelReset(&Opt -> FEM);
-    ScalarFieldReset(&Opt -> SedData);
-    ScalarFieldReset(&Opt -> VolumeData);
     DestroyLatticeModel(Opt);
     if (Opt -> MeshPatchOwners != NULL) {
         IritFree(Opt -> MeshPatchOwners);
@@ -4267,107 +4112,6 @@ static int FEMElementPush(OptFEMModelStruct *FEM,
 }
 
 
-/***************************************************************************
-* DESCRIPTION:                                                             *
-* Releases scalar values and their parallel validity bitmap.               *
-***************************************************************************/
-
-static void ScalarFieldReset(OptScalarFieldStruct *Field)
-{
-    if (Field -> Values != NULL)
-        IritFree(Field -> Values);
-    if (Field -> HasValue != NULL)
-        IritFree(Field -> HasValue);
-
-    Field -> Values = NULL;
-    Field -> HasValue = NULL;
-    Field -> Capacity = 0;
-}
-
-/***************************************************************************
-* DESCRIPTION:                                                             *
-* Grows a sparse ID-indexed scalar field while preserving stored values.   *
-***************************************************************************/
-
-static int ScalarFieldEnsureCapacity(OptScalarFieldStruct *Field,
-                                     int RequiredId)
-{
-    int NewCap;
-    CagdRType *NewValues;
-    CagdBType *NewHasValue;
-    int OldCap;
-
-    if (RequiredId < Field -> Capacity)
-        return 1;
-
-    OldCap = Field -> Capacity;
-    NewCap = Field -> Capacity == 0 ? 1024 : Field -> Capacity;
-    while (NewCap <= RequiredId)
-        NewCap *= 2;
-
-    NewValues = (CagdRType *) OptAllocZero((size_t) NewCap,
-                                          sizeof(CagdRType));
-    if (NewValues == NULL)
-        return 0;
-
-    NewHasValue = (CagdBType *) OptAllocZero((size_t) NewCap,
-                                            sizeof(CagdBType));
-    if (NewHasValue == NULL) {
-        IritFree(NewValues);
-        return 0;
-    }
-
-    if (OldCap > 0) {
-        IRIT_GEN_COPY(NewValues, Field -> Values,
-                      (size_t) OldCap * sizeof(CagdRType));
-        IRIT_GEN_COPY(NewHasValue, Field -> HasValue,
-                      (size_t) OldCap * sizeof(CagdBType));
-    }
-
-    if (Field -> Values != NULL)
-        IritFree(Field -> Values);
-    if (Field -> HasValue != NULL)
-        IritFree(Field -> HasValue);
-
-    Field -> Values = NewValues;
-    Field -> HasValue = NewHasValue;
-    Field -> Capacity = NewCap;
-    return 1;
-}
-
-/***************************************************************************
-* DESCRIPTION:                                                             *
-* Stores a scalar by solver ID and marks that entry as available.          *
-***************************************************************************/
-
-static void ScalarFieldSet(OptScalarFieldStruct *Field, int Id, CagdRType Value)
-{
-    if (!ScalarFieldEnsureCapacity(Field, Id))
-        OptFatal("Failed to grow scalar field");
-    Field -> Values[Id] = Value;
-    Field -> HasValue[Id] = TRUE;
-}
-
-/***************************************************************************
-* DESCRIPTION:                                                             *
-* Retrieves a scalar only when the requested solver ID has a value.        *
-***************************************************************************/
-
-static CagdBType ScalarFieldTryGet(const OptScalarFieldStruct *Field,
-                                   int Id,
-                                   CagdRType *Value)
-{
-    if (Id < 0 || Id >= Field -> Capacity || !Field -> HasValue[Id])
-        return FALSE;
-
-    *Value = Field -> Values[Id];
-    return TRUE;
-}
-
-/***************************************************************************
-* DESCRIPTION:                                                             *
-* Associates one finite element with a subtile, growing its pointer list.  *
-***************************************************************************/
 /***************************************************************************
 *                         Configuration Ownership                          *
 ***************************************************************************/

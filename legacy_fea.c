@@ -194,6 +194,37 @@ static void DefineINPFaceSelections(IritPrsrObjectStruct *Tile,
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
+* Confirms the next INP preserves connectivity and refreshes coordinates.    *
+***************************************************************************/
+static int RefreshAnsysMesh(OptWorkflowStateStruct *Opt)
+{
+    OptFEMModelStruct Mesh = { 0 }, *FEM = &Opt -> FEM;
+    int i, Ok = ReadINP(&Mesh, Opt -> Config.InpFile) &&
+               Mesh.NodeCount == FEM -> NodeCount &&
+               Mesh.ElementCount == FEM -> ElementCount;
+
+    for (i = 0; Ok && i < Mesh.NodeCount; ++i)
+        Ok = Mesh.Nodes[i].Id == FEM -> Nodes[i].Id &&
+             isfinite(Mesh.Nodes[i].X) && isfinite(Mesh.Nodes[i].Y) &&
+             isfinite(Mesh.Nodes[i].Z);
+    for (i = 0; Ok && i < Mesh.ElementCount; ++i)
+        Ok = Mesh.Elements[i].Id == FEM -> Elements[i].Id &&
+             Mesh.Elements[i].NodeCount == FEM -> Elements[i].NodeCount &&
+             memcmp(Mesh.Elements[i].NodeIds, FEM -> Elements[i].NodeIds,
+                    sizeof(Mesh.Elements[i].NodeIds)) == 0;
+    for (i = 0; Ok && i < Mesh.NodeCount; ++i) {
+        FEM -> Nodes[i].X = Mesh.Nodes[i].X;
+        FEM -> Nodes[i].Y = Mesh.Nodes[i].Y;
+        FEM -> Nodes[i].Z = Mesh.Nodes[i].Z;
+    }
+    FEMModelReset(&Mesh);
+    if (!Ok)
+        fprintf(stderr, "ANSYS: exported mesh correspondence changed.\n");
+    return Ok;
+}
+
+/***************************************************************************
+* DESCRIPTION:                                                             *
 *   Dispatches the selected simulation backend.                            *
 *                                                                          *
 * PARAMETERS:                                                              *
@@ -216,11 +247,8 @@ static int RunSimulation(OptWorkflowStateStruct *Opt)
                     "to INP.\n");
                 return FALSE;
             }
-            if (Opt -> Config.AnsysFixedForceY != 0.0 &&
-                !WriteAnsysResultRequest(Opt)) {
-                fprintf(stderr, "ANSYS: could not write AnsysRequest.csv.\n");
-                return FALSE;
-            }
+            if (Opt -> Config.AnsysFixedForceY != 0.0)
+                GetSystemTimeAsFileTime(&Opt -> AnsysSolveStarted);
             return RunAnsysBatch(Opt);
         case 2:
             return RunCalculixBatch(Opt);

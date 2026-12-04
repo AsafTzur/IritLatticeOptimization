@@ -3,6 +3,33 @@
 This log records material project changes. Entries made before local source
 control is initialized may be reconstructed from local files and timestamps.
 
+## 2026-12-04 — Consolidate solver result readers
+
+Moved the design summary and legacy SED/volume import out of `test.c` into
+`ansys_results.c`. Both result formats share the mesh ID index. Legacy
+element values are assigned during import so the driver aggregates solved
+elements into subtiles without retaining parser state. The fixed-force
+summary is read once, and `legacy_fea.c` owns the pre-solve INP check.
+
+Release x64 with NLopt linked using `.build/ansys-mma/build.cmd`. The
+`run-fixtures.py` suite passed. A before-and-after run using out-of-order,
+sparse legacy tables with repeated IDs produced identical thickness CSVs
+and matching iteration summary values. No live structural solve was run.
+
+## 2026-12-04 — Reuse INP loads in ANSYS compliance checks
+
+The fixed-force ANSYS path reuses the nodal force vector written by IRIT for
+`F·u` and checks it against integrated ANSYS strain energy. `ansys_results.c`,
+`test.c`, and `legacy_fea.c` drop the required force, reaction, and completion
+CSV inputs. The importer checks that the displacement, energy, volume and
+existing summary outputs were written after the current solver launch.
+
+Ran `.build/ansys-mma/build.cmd` and `run-fixtures.py`. Release x64 with
+NLopt and two synthetic SED iterations passed with only the four result
+files. The reader rejected a volume file retained from the previous solve.
+Geometry-only and legacy pressure fixtures passed. Live Workbench remains
+unverified.
+
 ## 2026-12-04 — Add the fixed-force ANSYS validation path
 
 `ansys_results.c` imports nodal displacement and applied force, integrated

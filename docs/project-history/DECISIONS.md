@@ -11,9 +11,11 @@ formulation and independent finite differences. See the
 [ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md).
 
 The result contract uses SI values and original IRIT mesh IDs. The exporter
-returns a completion token after writing the current solved result set.
-The optimizer checks the imported force vector, reaction balance, work and
-elastic energy, and mass before accepting it for a design update.
+writes the final converged result set before the Workbench batch returns.
+The optimizer checks the result timestamps against solver launch, uses its
+prescribed nodal forces for work, and compares work with elastic energy and
+volume-derived mass with reported mass. Clamp reaction balance is an optional
+baseline diagnostic.
 
 ## D-020 — Keep compact trivariates for skin deformation
 

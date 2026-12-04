@@ -1,57 +1,50 @@
 /***************************************************************************
-*        ANSYS fixed-force benchmark result import for the optimizer.       *
+*           ANSYS and legacy solver result readers for the optimizer.       *
 ***************************************************************************/
 
-typedef struct OptAnsysResultRowStruct {
+typedef struct OptResultRowStruct {
     int Id, Index;
     CagdBType Seen;
     CagdRType Values[3];
-} OptAnsysResultRowStruct;
+} OptResultRowStruct;
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
 * Orders result rows by mesh ID without changing persistent mesh order.      *
 ***************************************************************************/
-static int CompareAnsysResultIds(const void *A, const void *B)
+static int CompareResultIds(const void *A, const void *B)
 {
-    int Left = ((const OptAnsysResultRowStruct *) A) -> Id;
-    int Right = ((const OptAnsysResultRowStruct *) B) -> Id;
+    int Left = ((const OptResultRowStruct *) A) -> Id;
+    int Right = ((const OptResultRowStruct *) B) -> Id;
 
     return (Left > Right) - (Left < Right);
 }
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
-* Writes the identity the exporter must return for the current solve.       *
+* Looks up a node or element in the result index by its INP ID.             *
 ***************************************************************************/
-static int WriteAnsysResultRequest(OptWorkflowStateStruct *Opt)
+static OptResultRowStruct *FindResultRow(OptResultRowStruct *Rows,
+                                         int Count, int Id)
 {
-    char Path[OPT_MAX_PATH], Request[OPT_MAX_LINE];
+    OptResultRowStruct Key;
 
-    snprintf(Opt -> AnsysResultToken, sizeof(Opt -> AnsysResultToken),
-             "%.80s-%lu-%d", Opt -> FolderName,
-             (unsigned long) GetCurrentProcessId(), Opt -> CurrentIteration);
-    snprintf(Request, sizeof(Request), "RunToken\n%s", Opt -> AnsysResultToken);
-    OptPathJoin(Path, sizeof(Path), Opt -> Config.WorkDir, "AnsysRequest.csv");
-    return OptWriteLine(Path, Request, FALSE);
+    Key.Id = Id;
+    return bsearch(&Key, Rows, (size_t) Count, sizeof(*Rows), CompareResultIds);
 }
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
-* Tests whether an output was written for the current result request.       *
+* Tests whether an output was written during the current solver invocation. *
 ***************************************************************************/
 static int AnsysResultIsCurrent(const OptWorkflowStateStruct *Opt,
                                 const char *Path)
 {
-    char RequestPath[OPT_MAX_PATH];
-    WIN32_FILE_ATTRIBUTE_DATA Request, Result;
+    WIN32_FILE_ATTRIBUTE_DATA Result;
 
-    OptPathJoin(RequestPath, sizeof(RequestPath), Opt -> Config.WorkDir,
-                "AnsysRequest.csv");
-    return GetFileAttributesExA(RequestPath, GetFileExInfoStandard, &Request) &&
-           GetFileAttributesExA(Path, GetFileExInfoStandard, &Result) &&
+    return GetFileAttributesExA(Path, GetFileExInfoStandard, &Result) &&
            CompareFileTime(&Result.ftLastWriteTime,
-                           &Request.ftLastWriteTime) >= 0;
+                           &Opt -> AnsysSolveStarted) >= 0;
 }
 
 /***************************************************************************
@@ -66,7 +59,7 @@ static FILE *OpenAnsysResult(const OptWorkflowStateStruct *Opt,
 
     OptPathJoin(Path, sizeof(Path), Opt -> Config.WorkDir, Name);
     if (!AnsysResultIsCurrent(Opt, Path)) {
-        fprintf(stderr, "ANSYS: output is missing or older than the request: "
+        fprintf(stderr, "ANSYS: output is missing or predates this solve: "
                 "%s.\n", Path);
         return NULL;
     }
@@ -111,44 +104,11 @@ static int ParseAnsysValues(char *Text, int Count, CagdRType *Values)
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
-* Rejects missing or stale completion markers before consuming results.     *
-***************************************************************************/
-static int CheckAnsysResultToken(const OptWorkflowStateStruct *Opt)
-{
-    FILE *File = OpenAnsysResult(Opt, "AnsysSolved.csv",
-                                "RunToken,LoadStep,Substep");
-    char Line[OPT_MAX_LINE];
-    int Ok = FALSE;
-
-    if (File == NULL)
-        return FALSE;
-    if (fgets(Line, sizeof(Line), File) != NULL) {
-        char *Comma = strchr(Line, ',');
-        CagdRType Step[2];
-
-        if (Comma != NULL) {
-            *Comma = '\0';
-            Ok = Opt -> AnsysResultToken[0] != '\0' &&
-                 strcmp(OptTrim(Line), Opt -> AnsysResultToken) == 0 &&
-                 ParseAnsysValues(Comma + 1, 2, Step) &&
-                 Step[0] == 1.0 && Step[1] >= 1.0 &&
-                 floor(Step[1]) == Step[1] && fgetc(File) == EOF &&
-                 !ferror(File);
-        }
-    }
-    fclose(File);
-    if (!Ok)
-        fprintf(stderr, "ANSYS: missing or invalid current-solve identity.\n");
-    return Ok;
-}
-
-/***************************************************************************
-* DESCRIPTION:                                                             *
 * Imports results by ID and rejects unknown, repeated or missing IDs.       *
 ***************************************************************************/
 static int ReadAnsysRows(const OptWorkflowStateStruct *Opt, const char *Name,
-                         const char *Header, OptAnsysResultRowStruct *Rows,
-                         int Count, int Columns, int Complete)
+                         const char *Header, OptResultRowStruct *Rows,
+                         int Count, int Columns)
 {
     FILE *File = OpenAnsysResult(Opt, Name, Header);
     char Line[OPT_MAX_LINE];
@@ -161,7 +121,7 @@ static int ReadAnsysRows(const OptWorkflowStateStruct *Opt, const char *Name,
     while (Ok && fgets(Line, sizeof(Line), File) != NULL) {
         char *End, *Text = OptTrim(Line);
         long Id;
-        OptAnsysResultRowStruct Key, *Row;
+        OptResultRowStruct *Row;
 
         ++LineNumber;
         if (*Text == '\0')
@@ -174,9 +134,7 @@ static int ReadAnsysRows(const OptWorkflowStateStruct *Opt, const char *Name,
         }
         while (isspace((unsigned char) *End))
             ++End;
-        Key.Id = (int) Id;
-        Row = bsearch(&Key, Rows, (size_t) Count, sizeof(*Rows),
-                      CompareAnsysResultIds);
+        Row = FindResultRow(Rows, Count, (int) Id);
         if (*End != ',' || Row == NULL || Row -> Seen ||
             !ParseAnsysValues(End + 1, Columns, Row -> Values)) {
             Ok = FALSE;
@@ -191,7 +149,7 @@ static int ReadAnsysRows(const OptWorkflowStateStruct *Opt, const char *Name,
     if (!Ok)
         fprintf(stderr, "ANSYS: invalid row or mesh ID in %s at line %d.\n",
                 Name, LineNumber);
-    else if (Complete && Found != Count) {
+    else if (Found != Count) {
         fprintf(stderr, "ANSYS: %s contains %d of %d mesh IDs.\n",
                 Name, Found, Count);
         Ok = FALSE;
@@ -203,11 +161,11 @@ static int ReadAnsysRows(const OptWorkflowStateStruct *Opt, const char *Name,
 * DESCRIPTION:                                                             *
 * Creates an ID index for the persistent node or element array.             *
 ***************************************************************************/
-static OptAnsysResultRowStruct *BuildAnsysResultIndex(
-    const OptFEMModelStruct *FEM, int Nodes)
+static OptResultRowStruct *BuildResultIndex(const OptFEMModelStruct *FEM,
+                                            int Nodes)
 {
     int i, Count = Nodes ? FEM -> NodeCount : FEM -> ElementCount;
-    OptAnsysResultRowStruct *Rows = OptAllocZero((size_t) Count, sizeof(*Rows));
+    OptResultRowStruct *Rows = OptAllocZero((size_t) Count, sizeof(*Rows));
 
     if (Rows == NULL)
         return NULL;
@@ -215,10 +173,10 @@ static OptAnsysResultRowStruct *BuildAnsysResultIndex(
         Rows[i].Id = Nodes ? FEM -> Nodes[i].Id : FEM -> Elements[i].Id;
         Rows[i].Index = i;
     }
-    qsort(Rows, (size_t) Count, sizeof(*Rows), CompareAnsysResultIds);
+    qsort(Rows, (size_t) Count, sizeof(*Rows), CompareResultIds);
     for (i = 1; i < Count; ++i) {
         if (Rows[i - 1].Id == Rows[i].Id) {
-            fprintf(stderr, "ANSYS: duplicate IRIT mesh ID %d.\n", Rows[i].Id);
+            fprintf(stderr, "Duplicate IRIT mesh ID %d.\n", Rows[i].Id);
             IritFree(Rows);
             return NULL;
         }
@@ -228,61 +186,26 @@ static OptAnsysResultRowStruct *BuildAnsysResultIndex(
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
-* Imports directional displacements and checks actual loads and reactions.  *
+* Imports displacements and computes work from the exported nodal loads.    *
 ***************************************************************************/
 static int ReadAnsysNodalResults(OptWorkflowStateStruct *Opt,
-                                OptAnsysResultRowStruct *Rows,
+                                OptResultRowStruct *Rows,
                                 CagdRType *Compliance)
 {
-    int i, d, Count = Opt -> FEM.NodeCount;
-    CagdRType Resultant[3] = { 0.0 }, Reactions[3];
-    char Line[OPT_MAX_LINE];
-    FILE *File;
-    int Ok;
+    int i, Count = Opt -> FEM.NodeCount;
 
     if (!ReadAnsysRows(Opt, "Displacements.csv", "NodeID,Ux,Uy,Uz", Rows,
-                       Count, 3, TRUE))
-        return FALSE;
-    for (i = 0; i < Count; ++i) {
-        OptNodeStruct *Node = &Opt -> FEM.Nodes[Rows[i].Index];
-
-        memcpy(Node -> Displacement, Rows[i].Values, sizeof(Node -> Displacement));
-    }
-    if (!ReadAnsysRows(Opt, "AppliedForces.csv", "NodeID,Fx,Fy,Fz", Rows,
-                       Count, 3, FALSE))
+                       Count, 3))
         return FALSE;
     *Compliance = 0.0;
     for (i = 0; i < Count; ++i) {
         OptNodeStruct *Node = &Opt -> FEM.Nodes[Rows[i].Index];
 
-        for (d = 0; d < 3; ++d) {
-            CagdRType Actual = Rows[i].Seen ? Rows[i].Values[d] : 0.0;
-            CagdRType Expected = d == 1 ? Node -> FixedForceY : 0.0;
-
-            if (fabs(Actual - Expected) > 1.0e-6 * IRIT_MAX(1.0, fabs(Expected))) {
-                fprintf(stderr, "ANSYS: unexpected force at node %d, DOF %d "
-                        "(%.9g N, expected %.9g N).\n", Node -> Id, d + 1,
-                        (double) Actual, (double) Expected);
-                return FALSE;
-            }
-            Node -> AppliedForce[d] = Actual;
-            Resultant[d] += Actual;
-            *Compliance += Actual * Node -> Displacement[d];
-        }
+        memcpy(Node -> Displacement, Rows[i].Values,
+               sizeof(Node -> Displacement));
+        *Compliance += Node -> FixedForceY * Node -> Displacement[1];
     }
-    File = OpenAnsysResult(Opt, "Reactions.csv", "Fx,Fy,Fz");
-    if (File == NULL)
-        return FALSE;
-    Ok = fgets(Line, sizeof(Line), File) != NULL &&
-         ParseAnsysValues(Line, 3, Reactions) && fgetc(File) == EOF &&
-         !ferror(File);
-    fclose(File);
-    for (d = 0; Ok && d < 3; ++d)
-        Ok = fabs(Resultant[d] + Reactions[d]) <=
-             1.0e-3 * fabs(Opt -> Config.AnsysFixedForceY);
-    if (!Ok)
-        fprintf(stderr, "ANSYS: clamp reactions do not balance the load.\n");
-    return Ok;
+    return TRUE;
 }
 
 /***************************************************************************
@@ -290,14 +213,14 @@ static int ReadAnsysNodalResults(OptWorkflowStateStruct *Opt,
 * Imports integrated elastic energy and undeformed volume for every solid.  *
 ***************************************************************************/
 static int ReadAnsysElementResults(OptWorkflowStateStruct *Opt,
-                                   OptAnsysResultRowStruct *Rows,
+                                   OptResultRowStruct *Rows,
                                    CagdRType *Energy, CagdRType *Volume)
 {
     int i, Count = Opt -> FEM.ElementCount;
 
     *Energy = *Volume = 0.0;
     if (!ReadAnsysRows(Opt, "StrainEnergy.csv", "ElementID,StrainEnergy", Rows,
-                       Count, 1, TRUE))
+                       Count, 1))
         return FALSE;
     for (i = 0; i < Count; ++i) {
         CagdRType Value = Rows[i].Values[0];
@@ -311,7 +234,7 @@ static int ReadAnsysElementResults(OptWorkflowStateStruct *Opt,
         *Energy += Value;
     }
     if (!ReadAnsysRows(Opt, "Volume.csv", "ElementID,Volume", Rows,
-                       Count, 1, TRUE))
+                       Count, 1))
         return FALSE;
     for (i = 0; i < Count; ++i) {
         OptElementStruct *Elem = &Opt -> FEM.Elements[Rows[i].Index];
@@ -332,24 +255,81 @@ static int ReadAnsysElementResults(OptWorkflowStateStruct *Opt,
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
+*   Reads the design-parameter summary that was produced by the solver.    *
+*                                                                          *
+* PARAMETERS:                                                              *
+*   FileName:   CSV file to parse.                                         *
+*   Deflection: Location to store the last deflection value.               *
+*   Mass:       Location to store the last mass value.                     *
+*                                                                          *
+* RETURN VALUE:                                                            *
+*   int: TRUE if the file was parsed successfully, FALSE otherwise.        *
+***************************************************************************/
+
+static int ReadLastRowOfDesignParameters(const char *FileName,
+                                         CagdRType *Deflection,
+                                         CagdRType *Mass)
+{
+    FILE *F;
+    char Line[OPT_MAX_LINE];
+    CagdRType LastDef = 0.0;
+    CagdRType LastMass = 0.0;
+
+    F = fopen(FileName, "r");
+    if (F == NULL)
+        return 0;
+
+    while (fgets(Line, sizeof(Line), F) != NULL) {
+        char *P = OptTrim(Line);
+        char *Tok;
+        int Col = 0;
+        char *Parts[4] = { NULL, NULL, NULL, NULL };
+
+        if (*P == '\0' || *P == '#' || strncmp(P, "Name", 4) == 0)
+            continue;
+
+        Tok = strtok(P, ",");
+        while (Tok != NULL && Col < 4) {
+            Parts[Col++] = Tok;
+            Tok = strtok(NULL, ",");
+        }
+
+        if (Col >= 3) {
+            CagdRType TmpDef, TmpMass;
+            if (OptParseReal(Parts[1], &TmpDef) &&
+                OptParseReal(Parts[2], &TmpMass)) {
+                LastDef = TmpDef;
+                LastMass = TmpMass;
+            }
+        }
+    }
+
+    fclose(F);
+    *Deflection = LastDef;
+    *Mass = LastMass;
+    return 1;
+}
+
+/***************************************************************************
+* DESCRIPTION:                                                             *
 * Validates the result bundle before SED can change the solved design.      *
 ***************************************************************************/
 static int ImportAnsysBenchmarkResults(OptWorkflowStateStruct *Opt)
 {
-    OptAnsysResultRowStruct *Rows;
+    OptResultRowStruct *Rows;
     CagdRType Energy, Volume, Compliance, AnsysMass, Deflection, Mass;
     int Ok;
 
-    if (!Opt -> AnsysForcesBuilt || !CheckAnsysResultToken(Opt))
+    if (!Opt -> AnsysForcesBuilt)
         return FALSE;
-    Rows = BuildAnsysResultIndex(&Opt -> FEM, TRUE);
+    Rows = BuildResultIndex(&Opt -> FEM, TRUE);
     if (Rows == NULL)
         return FALSE;
     Ok = ReadAnsysNodalResults(Opt, Rows, &Compliance);
     IritFree(Rows);
     if (!Ok)
         return FALSE;
-    Rows = BuildAnsysResultIndex(&Opt -> FEM, FALSE);
+    Rows = BuildResultIndex(&Opt -> FEM, FALSE);
     if (Rows == NULL)
         return FALSE;
     Ok = ReadAnsysElementResults(Opt, Rows, &Energy, &Volume);
@@ -376,6 +356,8 @@ static int ImportAnsysBenchmarkResults(OptWorkflowStateStruct *Opt)
     }
     Opt -> Compliance = Compliance;
     Opt -> TotalVolume = Volume;
+    Opt -> MaxDef = Deflection;
+    Opt -> Mass = AnsysMass;
     if (Opt -> CurrentIteration == 1) {
         Opt -> BaselineCompliance = Compliance;
         Opt -> BaselineVolume = Volume;
@@ -389,31 +371,70 @@ static int ImportAnsysBenchmarkResults(OptWorkflowStateStruct *Opt)
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
-* Confirms the next INP preserves connectivity and refreshes coordinates.    *
+* Reads one legacy tab-separated element field. Missing values stay zero.   *
 ***************************************************************************/
-static int RefreshAnsysMesh(OptWorkflowStateStruct *Opt)
+static int ReadLegacyElementField(const char *FileName,
+                                   OptResultRowStruct *Rows,
+                                   int Count, int Column)
 {
-    OptFEMModelStruct Mesh = { 0 }, *FEM = &Opt -> FEM;
-    int i, Ok = ReadINP(&Mesh, Opt -> Config.InpFile) &&
-               Mesh.NodeCount == FEM -> NodeCount &&
-               Mesh.ElementCount == FEM -> ElementCount;
+    FILE *File = fopen(FileName, "r");
+    char Line[OPT_MAX_LINE];
+    int Ok;
 
-    for (i = 0; Ok && i < Mesh.NodeCount; ++i)
-        Ok = Mesh.Nodes[i].Id == FEM -> Nodes[i].Id &&
-             isfinite(Mesh.Nodes[i].X) && isfinite(Mesh.Nodes[i].Y) &&
-             isfinite(Mesh.Nodes[i].Z);
-    for (i = 0; Ok && i < Mesh.ElementCount; ++i)
-        Ok = Mesh.Elements[i].Id == FEM -> Elements[i].Id &&
-             Mesh.Elements[i].NodeCount == FEM -> Elements[i].NodeCount &&
-             memcmp(Mesh.Elements[i].NodeIds, FEM -> Elements[i].NodeIds,
-                    sizeof(Mesh.Elements[i].NodeIds)) == 0;
-    for (i = 0; Ok && i < Mesh.NodeCount; ++i) {
-        FEM -> Nodes[i].X = Mesh.Nodes[i].X;
-        FEM -> Nodes[i].Y = Mesh.Nodes[i].Y;
-        FEM -> Nodes[i].Z = Mesh.Nodes[i].Z;
+    if (File == NULL)
+        return FALSE;
+    /* The first line contains the field labels. */
+    if (fgets(Line, sizeof(Line), File) != NULL) {
+        while (fgets(Line, sizeof(Line), File) != NULL) {
+            char *IdText = strtok(OptTrim(Line), "\t");
+            char *ValueText = strtok(NULL, "\t"), *End;
+            OptResultRowStruct *Row;
+            long Id;
+
+            if (IdText == NULL || ValueText == NULL)
+                continue;
+            errno = 0;
+            Id = strtol(IdText, &End, 10);
+            if (End == IdText || errno == ERANGE || Id <= 0 || Id > INT_MAX)
+                continue;
+            Row = FindResultRow(Rows, Count, (int) Id);
+            if (Row != NULL)
+                Row -> Values[Column] = (CagdRType) atof(OptTrim(ValueText));
+        }
     }
-    FEMModelReset(&Mesh);
+    Ok = !ferror(File);
+    fclose(File);
+    return Ok;
+}
+
+/***************************************************************************
+* DESCRIPTION:                                                             *
+* Loads the legacy SED and volume tables onto the persistent FE elements.   *
+***************************************************************************/
+static int ReadLegacyElementResults(OptWorkflowStateStruct *Opt)
+{
+    int i, Count = Opt -> FEM.ElementCount, Ok;
+    OptResultRowStruct *Rows = BuildResultIndex(&Opt -> FEM, FALSE);
+
+    if (Rows == NULL)
+        return FALSE;
+    Ok = ReadLegacyElementField(Opt -> Config.SedFile, Rows, Count, 0);
     if (!Ok)
-        fprintf(stderr, "ANSYS: exported mesh correspondence changed.\n");
+        fprintf(stderr, "Failed to parse SED file: %s\n", Opt -> Config.SedFile);
+    else {
+        Ok = ReadLegacyElementField(Opt -> Config.VolumeFile, Rows, Count, 1);
+        if (!Ok)
+            fprintf(stderr, "Failed to parse volume file: %s\n",
+                    Opt -> Config.VolumeFile);
+    }
+    for (i = 0; Ok && i < Count; ++i) {
+        OptElementStruct *Elem = &Opt -> FEM.Elements[Rows[i].Index];
+
+        Elem -> SED = Rows[i].Values[0];
+        Elem -> Volume = Rows[i].Values[1];
+        Elem -> StrainEnergy = Elem -> SED * Elem -> Volume;
+        Elem -> ComplianceContribution = 2.0 * Elem -> StrainEnergy;
+    }
+    IritFree(Rows);
     return Ok;
 }
