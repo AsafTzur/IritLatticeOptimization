@@ -3,6 +3,38 @@
 This log records material project changes. Entries made before local source
 control is initialized may be reconstructed from local files and timestamps.
 
+## 2026-12-04 — Promote the active optimization baseline
+
+The active `test.c` retains per-span tiling and the compact skin geometry
+described below. It computes the macro-map volume in the dedicated volume
+mode and skips the per-iteration ITD export. INP export continues through
+the same path. Release x64 compilation and linking with NLopt succeeded
+using the local Visual C++ toolchain and installed IRIT libraries.
+
+## 2026-11-27 — Remove uniform skin-tile knot refinement
+
+`test.c` now retains common-degree elevation for FFD skin tiles and
+composes native trivariates in exact mode. Both modes omit uniform knot
+insertion. The inserted knots had increased the cost of FFD and volume
+integration. Exact composition also propagated those knots into a form
+that IRIT's INP exporter subdivided, multiplying the element count.
+`opt_config.txt` explains the deformation setting.
+
+Visual C++ 2022 built the change. On the Winglet with two 0.1 W-face skins
+and `mesh_sample = 4`, the instrumented 120-tile FFD case took 31.73 s
+before and 3.36 s with degree elevation alone. The rebuilt executable
+exported 500 tiles in 14.77 s. All 121,500 C3D8 elements had positive
+Jacobians at the center and eight Gauss points. Corner samples flagged
+16 lattice elements in the 500-tile case and zero skin elements. A
+120-tile FFD run preserved FEM connectivity and 240 passive-skin patch
+assignments across a 5% thickness change.
+
+On the exact skinned box, the new path exported and bound the expected 154
+elements in 1.52 s. The previous export contained 7,098 elements. Each new
+node was within 1.62e-12 model units of a previous node. The reduced
+25-tile Winglet exact case took 76.16 s with the native trivariates. The
+old path reached only its first tile callback in a 95-second test.
+
 ## 2026-11-27 — Distribute scalar counts across spans in exact local tiling
 
 The Winglet run exited at initialization with exact local tiling because the

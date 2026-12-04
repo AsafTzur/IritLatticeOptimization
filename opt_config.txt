@@ -28,6 +28,7 @@ lattice_count_w = 3,1
 initial_thickness = 0.1
 thickness_change_tolerance = 0.0025
 
+# Use true for fast control-point FFD or false for exact local composition.
 # Exact local tiling on a segmented body distributes scalar counts across
 # knot spans, with at least one tile per span.
 use_microstructure_ffd = true

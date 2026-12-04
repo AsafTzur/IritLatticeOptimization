@@ -61,7 +61,6 @@
 #define OPT_MAX_TILE_THICKNESS  0.5
 #define OPT_MIN_TILE_THICKNESS  0.001
 #define OPT_LEGACY_MESH_TYPE    1
-#define OPT_SKIN_REFINE_LEVEL   4
 
 /***************************************************************************
 *                        Input File Structures.                            *
@@ -372,7 +371,6 @@ static IritPrsrObjectStruct *PreProcessTileFFD(
                                   IritTrivFFDInfoStruct *FFDInfo);
 static IritPrsrObjectStruct* IritTVUniformDegree(const IritPrsrObjectStruct* Tile);
 static int GenerateMicroStructures(OptWorkflowStateStruct *Opt, int Mode);
-static int RefineTileTrivariatesUniformly(IritPrsrObjectStruct* Tile, int RefinementLevel);
 static int TagTileMeshOwnership(IritPrsrObjectStruct *Tile,
                                 int TileIndex,
                                 int ExpectedSubTiles,
@@ -2613,29 +2611,19 @@ static IritPrsrObjectStruct *PreProcessTile(
                                             FALSE,
                                             NULL);
 
-            if (HasSkin) {
-                if (TRUE)
-                {
-                    IritPrsrObjectStruct* UniformTile =
-                        IritTVUniformDegree(Tile);
+            /* Elevation gives FFD more control points on the planar skin
+             * and its adjoining lattice patches. Exact composition uses
+             * the native representation and preserves the same geometry. */
+            if (HasSkin && Opt -> Config.UseMicroStructFFD) {
+                IritPrsrObjectStruct *UniformTile = IritTVUniformDegree(Tile);
 
-                    if (UniformTile == NULL) {
-                        fprintf(stderr,
-                            "Failed to unify skinned tile.\n");
-                        return NULL;
-                    }
-
+                if (UniformTile == NULL) {
+                    fprintf(stderr, "Failed to unify skinned tile.\n");
                     IritPrsrFreeObject(Tile);
-                    Tile = UniformTile;
-                }
-                if (!RefineTileTrivariatesUniformly(
-                    Tile,
-                    OPT_SKIN_REFINE_LEVEL)) {
-                    fprintf(stderr,
-                        "Failed to refine skinned tile.\n");
                     return NULL;
                 }
-
+                IritPrsrFreeObject(Tile);
+                Tile = UniformTile;
             }
 
             IritGeomBBComputeBboxObject(Tile, &BBox, FALSE);
@@ -2918,40 +2906,40 @@ static int FinishMicroStructures(IritMvarMVStruct *MV,
 * DESCRIPTION:                                                             *
 * Generates, deforms, tags, scales, and exports all configured macro bodies. *
 ***************************************************************************/
-static int GenerateMicroStructures(OptWorkflowStateStruct *Opt, int Mode)
+static int GenerateMicroStructures(OptWorkflowStateStruct* Opt, int Mode)
 {
     const int UseFFDTileAggregation = 0;
     /* Exact local deformation is required for full boundary skins on highly
      * curved maps; the approximate/global FFD path can invert skin TVs. */
-    const CagdBType UseMicroStructFFD = Opt -> Config.UseMicroStructFFD;
+    const CagdBType UseMicroStructFFD = Opt->Config.UseMicroStructFFD;
     int B, D, Handler;
     int Ok = FALSE;
     CagdRType Steps[3][2];
-    CagdRType ScaleVol = Opt -> Config.Scale * Opt -> Config.Scale *
-                         Opt -> Config.Scale;
+    CagdRType ScaleVol = Opt->Config.Scale * Opt->Config.Scale *
+        Opt->Config.Scale;
     IrtHmgnMatType Mat;
-    IritMvarMVStruct *MV = NULL;
-    IritPrsrObjectStruct *MS = NULL;
-    IritPrsrObjectStruct *BodyMS = NULL;
-    IritPrsrObjectStruct *Scaled = NULL;
+    IritMvarMVStruct* MV = NULL;
+    IritPrsrObjectStruct* MS = NULL;
+    IritPrsrObjectStruct* BodyMS = NULL;
+    IritPrsrObjectStruct* Scaled = NULL;
     IritUserMicroParamStruct Param;
-    IritUserMicroRegularParamStruct *Reg = &Param.U.RegularParam;
+    IritUserMicroRegularParamStruct* Reg = &Param.U.RegularParam;
     IritTrivFFDInfoStruct FFDInfo;
     IritPrsrINPSaveDfltFileParamsStruct Save;
     UserMicroLocalDataStruct LclData;
 
-    IritTrivTVStruct *BodyMap;
+    IritTrivTVStruct* BodyMap;
 
-    if (Opt -> DefMap == NULL || Opt -> DefMapCount <= 0)
+    if (Opt->DefMap == NULL || Opt->DefMapCount <= 0)
         return FALSE;
 
-    Opt -> DefMapVol = 0.0;
-    for (BodyMap = Opt -> DefMap; BodyMap != NULL;
-         BodyMap = BodyMap -> Pnext)
-        Opt -> DefMapVol += fabs(IritTrivTVVolume(BodyMap, TRUE)) * ScaleVol;
-
-    if (Mode == 2)
+    if (Mode == 2) {
+        Opt->DefMapVol = 0.0;
+        for (BodyMap = Opt->DefMap; BodyMap != NULL;
+            BodyMap = BodyMap->Pnext)
+            Opt->DefMapVol += fabs(IritTrivTVVolume(BodyMap, TRUE)) * ScaleVol;
         return TRUE;
+                   }
 
     MS = IritPrsrGenLISTObject(NULL);
     if (MS == NULL)
@@ -3073,7 +3061,8 @@ static int GenerateMicroStructures(OptWorkflowStateStruct *Opt, int Mode)
 
         if (!IritPrsrInpSaveFile(Scaled, Opt -> Config.InpFile, &Save))
             return FinishMicroStructures(MV, BodyMS, Scaled, MS, FALSE);
-
+/*
+* This block export an ITD file each iteration. its unneeded.
         Handler = IritPrsrOpenDataFile(Opt -> Config.ItdOutputFile,
                                        FALSE,
                                        1);
@@ -3081,6 +3070,7 @@ static int GenerateMicroStructures(OptWorkflowStateStruct *Opt, int Mode)
             return FinishMicroStructures(MV, BodyMS, Scaled, MS, FALSE);
         IritPrsrPutObjectToHandler(Handler, MS);
         IritPrsrCloseStream(Handler, TRUE);
+*/
     }
 
     Ok = TRUE;
@@ -3224,61 +3214,6 @@ static int BuildMeshPatchOwners(OptWorkflowStateStruct *Opt,
             }
         }
     }
-    return TRUE;
-}
-
-/***************************************************************************
-* DESCRIPTION:                                                             *
-* Uniformly refines every trivariate in one generated tile.                 *
-***************************************************************************/
-static int RefineTileTrivariatesUniformly(IritPrsrObjectStruct* Tile,
-    int RefinementLevel)
-{
-    IritTrivTVStruct** TVLink;
-
-    int RefLevel[3] = {
-    OPT_SKIN_REFINE_LEVEL,
-    OPT_SKIN_REFINE_LEVEL,
-    OPT_SKIN_REFINE_LEVEL
-    };
-
-    if (Tile == NULL || RefinementLevel <= 0)
-        return TRUE;
-
-    if (!IRIT_PRSR_IS_TRIVAR_OBJ(Tile))
-        return FALSE;
-
-    TVLink = &Tile->U.Trivars;
-
-    while (*TVLink != NULL) {
-        IritTrivTVStruct* OldTV = *TVLink;
-        IritTrivTVStruct* NextTV = OldTV->Pnext;
-        IritTrivTVStruct* RefinedTV;
-
-        /*
-         * Detach this TV because the refinement routine operates
-         * on one trivariate, not on the whole linked list.
-         */
-        OldTV->Pnext = NULL;
-
-        RefinedTV =
-            IritTrivTVRefineUniformly(OldTV,
-                RefLevel);
-
-        if (RefinedTV == NULL) {
-            OldTV->Pnext = NextTV;
-            return FALSE;
-        }
-
-        if (RefinedTV != OldTV)
-            IritTrivTVFree(OldTV);
-
-        RefinedTV->Pnext = NextTV;
-        *TVLink = RefinedTV;
-
-        TVLink = &RefinedTV->Pnext;
-    }
-
     return TRUE;
 }
 

@@ -1,5 +1,21 @@
 # Design Decisions
 
+## D-020 — Keep compact trivariates for skin deformation
+
+Date: 2026-11-27
+
+Decision. Use the native tile representation for exact composition and
+common-degree elevation for FFD of skinned tiles. Omit uniform knot
+insertion in both paths.
+
+Reason. Exact composition preserves the shape of the native trivariates.
+Artificial knots force IRIT's multivariate composition to subdivide and
+can trigger further subdivision at INP export. Control-point FFD can change
+with the input representation. On the Winglet, raw FFD yielded inverted
+elements at sampled center/Gauss points. Elevating the degree without
+knot insertion passed those points and met the runtime target. Corner
+sampling still found a small number of distorted lattice elements.
+
 ## D-019 — Keep segmented placement at the geometry boundary
 
 Date: 2026-11-27

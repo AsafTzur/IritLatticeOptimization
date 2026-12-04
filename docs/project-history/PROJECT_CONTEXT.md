@@ -55,6 +55,10 @@ V-max, W-min, W-max. Zero disables a face. Skin is generated only on the
 corresponding boundary of the unified global tile grid, not on internal tile
 or consecutive-body interfaces.
 
+Skinned tiles retain common-degree elevation for control-point FFD. Exact
+composition uses the native tile representation. Neither path inserts
+additional uniform knots.
+
 `target_volume_fraction = 0` skips the initial volume-fitting loop; a positive
 fraction enables it. There is no separate target-volume enable flag.
 
