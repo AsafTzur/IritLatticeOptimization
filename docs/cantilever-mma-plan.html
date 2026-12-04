@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cantilever MMA optimization plan</title>
+  <style>
+    :root { color-scheme: light; --ink: #152434; --muted: #45586c; --accent: #135b61; --border: #d6e1e7; --wash: #f0f6f7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: #f5f7f9; font: 1rem/1.6 system-ui, sans-serif; }
+    main { max-width: 65rem; margin: 2.5rem auto; padding: clamp(1.1rem, 5vw, 3.7rem); border: 1px solid var(--border); border-radius: 1rem; background: white; }
+    h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+    h1 { margin: .4rem 0 .9rem; font-size: clamp(2.25rem, 6vw, 3.7rem); letter-spacing: -.045em; }
+    h2 { margin: 2.45rem 0 .85rem; padding-top: .9rem; border-top: 1px solid var(--border); font-size: 1.55rem; }
+    h3 { margin: 0 0 .4rem; font-size: 1.1rem; }
+    p { margin: .55rem 0 .9rem; }
+    .date, .note { color: var(--muted); }
+    .lead { max-width: 47rem; font-size: 1.16rem; }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin-top: 1.25rem; }
+    a { color: #0d5b68; text-underline-offset: .16em; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    code { padding: .05em .28em; border-radius: .22em; background: var(--wash); overflow-wrap: anywhere; font-size: .91em; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th, td { padding: .58rem .7rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    thead { background: var(--wash); }
+    tbody th { width: 27%; font-weight: 650; }
+    .callout { margin: 1.25rem 0; padding: .7rem 1.05rem; border-left: 4px solid var(--accent); background: var(--wash); }
+    .callout > :last-child { margin-bottom: .35rem; }
+    .equation { display: inline-block; padding: .35rem .7rem; border: 1px solid var(--border); border-radius: .35rem; font-family: Georgia, serif; font-size: 1.1rem; }
+    ol, ul { padding-left: 1.5rem; }
+    ol > li { padding-left: .3rem; margin: 1.15rem 0; }
+    ul > li { margin: .35rem 0; }
+    @media (max-width: 45rem) { main { margin: 0; border: 0; border-radius: 0; } }
+    @media print {
+      body { background: white; font-size: 10.5pt; }
+      main { margin: 0; padding: 0; border: 0; max-width: none; }
+      nav { display: none; }
+      h1 { font-size: 27pt; }
+      h2, h3 { break-after: avoid; }
+      tr, .callout { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="date"><time datetime="2026-12-02">2 December 2026</time> · IRIT lattice optimization</p>
+      <h1>Cantilever MMA optimization plan</h1>
+      <p class="lead">Reduce compliance by redistributing thickness in an aluminum lattice. Start with uniform thickness <strong>0.1372</strong> and hold the finished design within <strong>0.5% of the uniform baseline mass</strong>.</p>
+      <nav aria-label="Report sections">
+        <a href="#setup">Run setup</a>
+        <a href="#evidence">Benchmark evidence</a>
+        <a href="#update">Design update</a>
+        <a href="#stopping">Stopping criteria</a>
+        <a href="#implementation">Implementation</a>
+        <a href="#references">Sources</a>
+      </nav>
+    </header>
+
+    <section id="setup">
+      <h2>Run setup</h2>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Setting</th><th scope="col">Starting value</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Geometry</th><td><code>Beam1.itd</code> with <code>scale = 0.015</code>. The U × V × W envelope is 30 × 75 × 300 mm.</td></tr>
+            <tr><th scope="row">Material</th><td>Linear-elastic aluminum with Young’s modulus 70 GPa, Poisson ratio 0.33, and density 2,700 kg/m³.</td></tr>
+            <tr><th scope="row">Support</th><td>Clamp all three translations on body 0 at <code>w_min</code>, corresponding to W = 0 mm.</td></tr>
+            <tr><th scope="row">Load</th><td>Apply a total of 1,000 N in −Y on <code>w_max</code> at W = 300 mm. Select element faces across U within the central band in V, from −7.5 to +7.5 mm by face centroid.</td></tr>
+            <tr><th scope="row">Lattice and mesh</th><td>Type 0 cross, zero skin thickness on all faces, 2 × 5 × 20 tiles in U/V/W, <code>mesh_sample = 4</code>, FFD enabled, and a fixed tile layout.</td></tr>
+            <tr><th scope="row">Thickness</th><td>Uniform seed <strong>0.1372</strong>. Use provisional bounds <strong>0.04–0.22</strong> in the code’s thickness units.</td></tr>
+            <tr><th scope="row">Move limits</th><td>Start at ±5% of each current thickness. Increase to at most ±10% when the local model predicts measured response well.</td></tr>
+            <tr><th scope="row">Solver and budget</th><td>CalculiX with NLopt MMA. Target at least 20 accepted, analyzed designs and cap the production run at 50 structural evaluations.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="evidence">
+      <h2>Benchmark evidence</h2>
+      <p>The archived CalculiX run used a byte-identical beam, the same scale and aluminum properties, and a 1,000 N transverse load. Summing the archived element results gives <strong>0.44542 kg</strong> and <strong>1.25570 J</strong> of compliance. The archive used a wider load band, so use it as a setup reference and solve a fresh uniform baseline for the compliance comparison. <a href="../../../Asaf/RUN/Arch/20261017_111645/Run_1/DesignParameters.txt">Archived design parameters</a> · <a href="project-history/THESIS_NOTES.md#cantilever-mma-benchmark-planning">Benchmark evidence in the thesis notes</a></p>
+      <p>The scratch mesh at <strong>0.1372</strong> gives a mesh-derived mass of <strong>0.44632 kg</strong> and contains <strong>37,800 C3D8 elements</strong>. The central V band contains <strong>18 of 90 tip faces</strong>, with identical selected face IDs across the six uniform exports. FFD and exact deformation gave the same seed connectivity and agreed on node coordinates to numerical precision. The tested uniform designs passed the sampled Gauss-point and corner Jacobian checks. Heterogeneous candidates still require validation. <a href="../.build/mma-plan/seed-ffd/optimized_geo.inp">Scratch FFD export</a></p>
+    </section>
+
+    <section id="update">
+      <h2>Design update</h2>
+      <ol>
+        <li>
+          <h3>Solve and validate the uniform baseline</h3>
+          <p>Select the W-max faces once. Distribute the 1,000 N resultant to their nodes using baseline face areas and freeze the nodal force weights and IDs. Verify that clamp reactions balance the load and that baseline compliance satisfies <span class="equation">C<sub>0</sub> = f<sup>T</sup>u = 2U</span>, where <var>U</var> is whole-model elastic strain energy. Replace the current CalculiX coordinate-band load selection for this benchmark. The existing ANSYS adapter applies surface-normal pressure. <a href="../legacy_fea.c">Solver adapter</a></p>
+        </li>
+        <li>
+          <h3>Make each neighbour group one thickness variable</h3>
+          <p>Reuse the existing groups and give unmatched arms independent variables. Copy each group value into its member arms before geometry generation. Tying the variables directly removes the need for an averaging pass that could alter the candidate’s mass. Minimize <var>C</var>/<var>C</var><sub>0</sub> with a fixed mass band of <strong>99.5–100% of the measured baseline</strong>. The existing MMA function uses energy-over-thickness estimates and can reset its target to the current volume. Replace both behaviors for this benchmark. <a href="../test.c">Current workflow and MMA code</a></p>
+        </li>
+        <li>
+          <h3>Calculate and verify geometry sensitivities</h3>
+          <p>Perturb one shared thickness at a time and recompute local C3D8 stiffness and volume for the affected elements, including the junction. Reuse the current solved displacement for the fixed-load compliance derivative <span class="equation">∂C/∂t<sub>i</sub> = −u<sup>T</sup>(∂K/∂t<sub>i</sub>)u</span>. Use local element calculations for the derivative and check the predictions against full finite-difference solves near the clamp, at midspan, and near the load before starting the production run.</p>
+        </li>
+        <li>
+          <h3>Propose candidates with NLopt MMA</h3>
+          <p>Call <code>NLOPT_LD_MMA</code> on normalized local models of compliance and volume, both anchored at the last solved design. Use two normalized inequalities for the upper and lower mass limits. Check mesh validity and estimated mass before a trial solve. Use measured compliance to accept the step or reduce the move limit. Keep the last two accepted thickness vectors to detect oscillation and tighten moves for oscillating variables. A small inequality-constrained smoke test ran successfully with the installed NLopt 2.11.0 DLL. <a href="https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/">NLopt MMA algorithm</a> · <a href="https://nlopt.readthedocs.io/en/latest/NLopt_Reference/">C API</a></p>
+        </li>
+        <li>
+          <h3>Use FE volume for normal steps</h3>
+          <p>Measure both IRIT and FE volume at the uniform baseline. On ordinary iterations, integrate the volumes from the exported mesh before solving and cross-check them against CalculiX <code>EVOL</code>. Check IRIT volume around iteration 15 and on the final candidate. If the difference threatens the mass tolerance, recalibrate the estimate and verify the corrected design before reporting it. Keep the baseline mass target fixed throughout.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="stopping">
+      <h2>Stopping criteria and comparison</h2>
+      <ul>
+        <li>Allow convergence from accepted design 20 onward, counting the uniform baseline as design 1.</li>
+        <li>Stop when the maximum absolute thickness change is at most <strong>0.001</strong> for three consecutive accepted updates and the mass is within tolerance.</li>
+        <li>Cap the production run at <strong>50 structural evaluations</strong>, including rejected trials. Save the best feasible solved design and its termination reason.</li>
+        <li>Record the thickness CSV, compliance, mass, maximum thickness change, and acceptance status. Compare the best design with the fresh uniform design under identical loads and mesh settings, then check both on a finer mesh.</li>
+      </ul>
+    </section>
+
+    <section id="implementation">
+      <h2>Implementation and Git</h2>
+      <p>Preserve the pending worktree changes and create <code>feature/mma-cantilever</code> when implementation starts. Keep <code>IritOptRun</code> as the public entry point. Put the MMA update and callbacks in one C module and reuse the existing parser, mesh ownership, topology, and CSV code. Build Release x64 with <code>UseNLopt=true</code>.</p>
+      <p>Give the cantilever a dedicated run directory under <code>C:\irit\Asaf\RUN</code>. The existing <code>opt_config.txt_ShortCut.lnk</code> resolves to <code>C:\irit\irit\windowsVC2022\ntbin64\opt_config.txt</code>, which currently points to the Winglet setup. <a href="../../../Asaf/RUN/DefMaps/Beam1.itd">Beam1 input</a></p>
+      <aside class="callout" aria-label="Current status">
+        <p><strong>Current status.</strong> The geometry export and NLopt smoke checks are complete. The benchmark solve, sensitivity validation, optimization run, and implementation branch are pending. <a href="project-history/SESSION_HANDOFF.md">Session handoff</a></p>
+      </aside>
+    </section>
+
+    <section id="references">
+      <h2>Sources</h2>
+      <ul>
+        <li><a href="../../../../Users/asaf.tzur/Documents/MSc/Theses/Thesis_Workplan.pdf">MSc thesis workplan</a></li>
+        <li><a href="../../../../Users/asaf.tzur/Documents/MSc/Theses/Thesis_Draft/chapters/02-literature-review.tex">Thesis literature review on compliance and sensitivities</a></li>
+        <li><a href="../../../../Users/asaf.tzur/Documents/MSc/Classes/TopologicalOptimization_180105/HW/HW3/Notes%20on%20how%20to%20use%20MMA.pdf">Svanberg’s MMA modelling notes from HW3</a> and <a href="../../../../Users/asaf.tzur/Documents/MSc/Classes/TopologicalOptimization_180105/HW/HW3/solve_topopt_students_MMA.m">the HW3 MATLAB implementation</a></li>
+        <li><a href="https://doi.org/10.1002/nme.1620240207">Svanberg’s original MMA paper</a> and <a href="https://doi.org/10.1137/S1052623499362822">his 2002 conservative approximation paper</a></li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>

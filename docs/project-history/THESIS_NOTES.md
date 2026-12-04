@@ -106,6 +106,16 @@ represent matched members with shared or constrained thickness variables.
 Geometry and analysis continuity must then be established by node merging,
 watertight construction, or an explicit solver coupling.
 
+### Winglet interface orientation
+
+Inspection of `C:\IRIT\ASAF\RUN\TEMP_SET\Winglet_knots.itd` on
+2026-11-27 verified that the WINGTV and JOINTTV V-min boundaries use
+identical U/W knot vectors and control-point coordinates when W is reversed
+on one side. The minimum-to-minimum correspondence differs from the
+optimizer's implicit first-body V-max to second-body V-min correspondence.
+The matching macro faces establish positional coincidence for this model.
+They do not establish tile or finite-element connectivity.
+
 ## Skin-boundary observation
 
 For the curved Winglet case, approximate/global FFD deformation produced
@@ -119,6 +129,20 @@ configurable on the six parametric sides. The configuration is applied only
 at the unified lattice's outer boundaries, allowing open, asymmetric, or
 closed skins without introducing intentional internal interface skins. This
 is compile-verified but still requires geometry and solver validation.
+
+Benchmark, 2026-11-27. The Winglet with 0.1 skin on W-min and W-max exported
+500 tiles in 14.77 s using control-point FFD and common-degree elevation.
+All 121,500 C3D8 elements had positive sampled Jacobians at the center and
+eight Gauss points. Nonpositive corner samples occurred in 16 lattice
+elements and zero skin elements. These are mesh sign checks. Solver
+convergence and skin-to-lattice load transfer remain open.
+
+In exact composition, uniform knot insertion produced avoidable subdivision.
+In a box regression fixture, the export went from 7,098 to the expected
+154 elements after preserving the native tile representation. Node samples
+from the new mesh coincided with positions in the denser mesh to 1.62e-12
+model units. This supports the distinction between refining a representation
+and changing its geometric map.
 
 ## Passive-skin optimization ownership
 
@@ -148,7 +172,36 @@ translational DOFs are configuration inputs. This avoids reconstructing
 regions from deformed Cartesian coordinates, but generated-INP and solver
 validation remain outstanding.
 
+## Cantilever MMA benchmark planning
+
+On 2026-12-02, the supplied `Beam1.itd` matched the SHA-256 of
+`C:/irit/Asaf/RUN/Arch/20261017_111645/Run_1/defMap.itd`. The archived INP
+used a 30 × 75 × 300 mm envelope, aluminum at 70 GPa with Poisson ratio
+0.33 and density 2,700 kg/m³, a W-min clamp, and a resultant of −1,000 N
+in Y. Its 96 loaded tip nodes span a wider band than the proposed central
+20% face selection. Summing the archived element results gives a mass of
+0.44542 kg and twice the elastic strain energy of 1.25570 J. The archive
+provides a scale and load reference. A new uniform baseline is needed for
+the matched-load compliance comparison.
+
+Scratch geometry exports used an unskinned type-0 cross lattice, a 2 × 5 × 20
+U/V/W tile grid, a 0.015 geometry scale, and `mesh_sample = 4`. With uniform
+thickness 0.1372, both deformation modes exported 37,800 C3D8 elements with
+identical connectivity. The maximum node coordinate difference was 6.16e−15 m.
+Integrating the exported element Jacobians gave about 0.44632 kg. The same
+18 of 90 W-max element faces had centroids within the central V band across
+all six scratch exports. Uniform thicknesses 0.04, 0.10, 0.126, 0.1372, and
+0.22 had positive sampled Jacobians at all Gauss points and corners in the
+exact exports. Heterogeneous thicknesses and compliance remain unverified on
+this setup.
+
 ## Evidence still needed
+
+- For the fixed-load ANSYS cantilever, compare force work, twice integrated
+  elastic strain energy, reaction balance, and mass computed from undeformed
+  element volumes. Synthetic files exercised these checks on two IRIT meshes
+  after an SED update and kept the same nodal forces. The synthetic results
+  do not establish ANSYS element-formulation or sensitivity accuracy.
 
 - Reproducible build command and compiler/linker configuration.
 - Baseline single-body and multi-body input datasets.

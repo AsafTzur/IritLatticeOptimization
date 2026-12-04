@@ -3,6 +3,25 @@
 This log records material project changes. Entries made before local source
 control is initialized may be reconstructed from local files and timestamps.
 
+## 2026-12-04 — Add the fixed-force ANSYS validation path
+
+`ansys_results.c` imports nodal displacement and applied force, integrated
+strain energy, undeformed volume, and clamp reaction. It checks freshness,
+mesh IDs, load, work–energy consistency, and reported mass before permitting
+a design update. `test.c` groups these results using existing FE ownership,
+reports compliance and volume against the first solved design, and archives
+the validated iteration. The ANSYS adapter writes baseline tip face-area
+weights as frozen nodal forces and verifies successive INP connectivity.
+Configuration adds an opt-in force and centered tip fraction. The existing
+pressure and geometry-only modes remain selectable.
+
+Visual C++ Release x64 compiled and linked with NLopt. A synthetic result
+exporter exercised two SED iterations on Beam1 and preserved the 1,000 N
+nodal load across the thickness change. The geometry-only mesh matched the
+earlier export apart from the embedded path. Pressure mode and rejection of
+stale, malformed, and physically inconsistent fixture results were tested.
+Workbench execution and the sensitivity-based MMA update are pending.
+
 ## 2026-12-04 — Promote the active optimization baseline
 
 The active `test.c` retains per-span tiling and the compact skin geometry

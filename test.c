@@ -84,6 +84,8 @@ typedef enum OptElementOwnerType {
 typedef struct OptNodeStruct {
     int Id;
     CagdRType X, Y, Z;
+    CagdRType Displacement[3], AppliedForce[3];
+    CagdRType FixedForceY;
 } OptNodeStruct;
 
 typedef struct OptElementStruct {
@@ -246,6 +248,9 @@ struct OptWorkflowStateStruct {
     CagdRType LatticeVol;
     CagdRType PassiveSkinVol;
     CagdRType LastThicknessChange;
+    CagdRType Compliance, TotalVolume, BaselineCompliance, BaselineVolume;
+    CagdBType AnsysForcesBuilt;
+    char AnsysResultToken[OPT_MAX_NAME];
     int ConsecutiveSmallChanges;
     int CurrentIteration;
     CagdBType FinishReasonWritten;
@@ -384,7 +389,7 @@ static void OptWriteCsvHeader(FILE *F, const OptWorkflowStateStruct *Opt);
 static int OptReadCsvHeader(FILE *F, const OptWorkflowStateStruct *Opt);
 
 /* Simulation data. */
-static int ReadINP(OptWorkflowStateStruct *Opt, const char *INPPath);
+static int ReadINP(OptFEMModelStruct *FEM, const char *INPPath);
 static int ReadSimulationData(const char *FileName,
                               OptScalarFieldStruct *Field);
 static CagdRType *ReadTileData(const OptWorkflowStateStruct *Opt,
@@ -734,6 +739,7 @@ static int RunIRITIntegrated(OptWorkflowStateStruct *Opt, int Mode)
 /***************************************************************************
 *             Legacy solver and INP-analysis compatibility.             *
 ***************************************************************************/
+#include "ansys_results.c"
 #include "legacy_fea.c"
 
 /***************************************************************************
@@ -763,22 +769,21 @@ static int ProcessIterationData(OptWorkflowStateStruct *Opt, int Iter)
                 Opt -> Config.BaseFolder,
                 Opt -> FolderName);
 
+    if (Opt -> Config.AnsysFixedForceY != 0.0 &&
+        !ImportAnsysBenchmarkResults(Opt))
+        return -1;
     if (!OrganizeResults(Opt,
                          Opt -> Config.WorkDir,
                          TargetBaseFolder,
                          Iter))
         return -1;
 
-    if (!ReadSimulationData(Opt -> Config.SedFile, &Opt -> SedData))
-        OptFatalF("Failed to parse SED file: %s", Opt -> Config.SedFile);
-
-    if (Opt -> Config.VolumeFile[0] == '\0')
-        OptFatal("Volume file path is empty in the configuration file.");
-
-    if (!ReadSimulationData(Opt -> Config.VolumeFile,
-                            &Opt -> VolumeData))
-        OptFatalF("Failed to parse volume file: %s",
-                  Opt -> Config.VolumeFile);
+    if (Opt -> Config.AnsysFixedForceY == 0.0) {
+        if (!ReadSimulationData(Opt -> Config.SedFile, &Opt -> SedData))
+            OptFatalF("Failed to parse SED file: %s", Opt -> Config.SedFile);
+        if (!ReadSimulationData(Opt -> Config.VolumeFile, &Opt -> VolumeData))
+            OptFatalF("Failed to parse volume file: %s", Opt -> Config.VolumeFile);
+    }
 
     PrevThickness = ReadTileData(Opt,
                                  Opt -> Config.DataNewFile,
@@ -936,6 +941,8 @@ static int OrganizeResults(OptWorkflowStateStruct *Opt,
         fprintf(stderr,
                 "Warning: failed to copy results folder to %s\n",
                 TargetFolder);
+        if (Opt -> Config.AnsysFixedForceY != 0.0)
+            return FALSE;
     }
 
     if (!ReadLastRowOfDesignParameters(Opt -> Config.DesignParametersFile,
@@ -957,6 +964,23 @@ static int OrganizeResults(OptWorkflowStateStruct *Opt,
                 Opt -> Config.SummaryFile);
 
     /* Write CSV header once, when the summary file is first created. */
+    if (Opt -> Config.AnsysFixedForceY != 0.0) {
+        if (!OptFileExists(SummaryPath) &&
+            !OptWriteLine(SummaryPath,
+                "Iteration,MaxDeflectionMm,MassKg,ComplianceJ,VolumeM3,"
+                "ComplianceRatio,VolumeRatio,TimeIritStart,TimeIritFinish,"
+                "TimeSimulationFinish", FALSE))
+            return FALSE;
+        snprintf(SummaryLine, sizeof(SummaryLine),
+                 "%d,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%s,%s,%s",
+                 Iter, (double) Opt -> MaxDef, (double) Opt -> Mass,
+                 (double) Opt -> Compliance, (double) Opt -> TotalVolume,
+                 (double) (Opt -> Compliance / Opt -> BaselineCompliance),
+                 (double) (Opt -> TotalVolume / Opt -> BaselineVolume),
+                 Opt -> TimeIritStart, Opt -> TimeIritFinish,
+                 Opt -> TimeSimulationFinish);
+        return OptWriteLine(SummaryPath, SummaryLine, TRUE);
+    }
     if (!OptFileExists(SummaryPath)) {
         OptWriteLine(SummaryPath,
             "Iteration,MaxDeflection,Mass,TimeIritStart,"
@@ -1059,7 +1083,8 @@ static void UpdateTileAnalysisData(OptWorkflowStateStruct *Opt)
     /* Only solver-result fields change between iterations. */
     ClearTileAnalysisData(Opt);
 
-    for (I = 0; I < Opt -> FEM.ElementCount; ++I) {
+    for (I = 0; Opt -> Config.AnsysFixedForceY == 0.0 &&
+                I < Opt -> FEM.ElementCount; ++I) {
         CagdRType SedVal = 0.0;
         CagdRType VolVal = 0.0;
         OptElementStruct *Elem = &Opt -> FEM.Elements[I];
@@ -3595,16 +3620,16 @@ static int OptReadCsvHeader(FILE *F, const OptWorkflowStateStruct *Opt)
 * RETURN VALUE:                                                            *
 *   int: TRUE if the file was parsed successfully, FALSE otherwise.        *
 ***************************************************************************/
-static int ReadINP(OptWorkflowStateStruct *Opt, const char *INPPath)
+static int ReadINP(OptFEMModelStruct *FEM, const char *INPPath)
 {
     FILE *F;
     char Line[OPT_MAX_LINE];
     enum { SEC_NONE, SEC_NODE, SEC_ELEMENT } CurrentSection = SEC_NONE;
 
-    if (Opt == NULL || INPPath == NULL)
+    if (FEM == NULL || INPPath == NULL)
         return FALSE;
 
-    FEMModelReset(&Opt -> FEM);
+    FEMModelReset(FEM);
     F = fopen(INPPath, "r");
     if (F == NULL)
         return FALSE;
@@ -3643,9 +3668,9 @@ static int ReadINP(OptWorkflowStateStruct *Opt, const char *INPPath)
                 Node.X = (CagdRType) atof(Parts[1]);
                 Node.Y = (CagdRType) atof(Parts[2]);
                 Node.Z = (CagdRType) atof(Parts[3]);
-                if (Node.Id <= 0 || !FEMNodePush(&Opt -> FEM, &Node)) {
+                if (Node.Id <= 0 || !FEMNodePush(FEM, &Node)) {
                     fclose(F);
-                    FEMModelReset(&Opt -> FEM);
+                    FEMModelReset(FEM);
                     return FALSE;
                 }
             }
@@ -3665,7 +3690,7 @@ static int ReadINP(OptWorkflowStateStruct *Opt, const char *INPPath)
                 int NodeId = atoi(OptTrim(Tok));
                 if (NodeId <= 0) {
                     fclose(F);
-                    FEMModelReset(&Opt -> FEM);
+                    FEMModelReset(FEM);
                     return FALSE;
                 }
                 Elem.NodeIds[Elem.NodeCount++] = NodeId;
@@ -3676,19 +3701,19 @@ static int ReadINP(OptWorkflowStateStruct *Opt, const char *INPPath)
                         "Invalid C3D8 element %d in %s: %d node IDs, expected %d.\n",
                         Elem.Id, INPPath, Elem.NodeCount, OPT_C3D8_NODE_COUNT);
                 fclose(F);
-                FEMModelReset(&Opt -> FEM);
+                FEMModelReset(FEM);
                 return FALSE;
             }
-            if (!FEMElementPush(&Opt -> FEM, &Elem)) {
+            if (!FEMElementPush(FEM, &Elem)) {
                 fclose(F);
-                FEMModelReset(&Opt -> FEM);
+                FEMModelReset(FEM);
                 return FALSE;
             }
         }
     }
 
     fclose(F);
-    return Opt -> FEM.NodeCount > 0 && Opt -> FEM.ElementCount > 0;
+    return FEM -> NodeCount > 0 && FEM -> ElementCount > 0;
 }
 
 /***************************************************************************
@@ -3950,7 +3975,7 @@ static int InitializePersistentTopology(OptWorkflowStateStruct *Opt)
     if (Opt -> Lattice.FEMTopologyBound)
         return TRUE;
 
-    if (!ReadINP(Opt, Opt -> Config.InpFile)) {
+    if (!ReadINP(&Opt -> FEM, Opt -> Config.InpFile)) {
         fprintf(stderr, "Failed to parse initial INP topology: %s\n",
                 Opt -> Config.InpFile);
         return FALSE;
@@ -4510,12 +4535,13 @@ static int CopyDirectoryRecursive(OptWorkflowStateStruct *Opt,
 static int OptWriteLine(const char *FileName, const char *Content, int Append)
 {
     FILE *F = fopen(FileName, Append ? "a" : "w");
-    if (F == NULL)
-        return 0;
+    int Ok;
 
-    fprintf(F, "%s\n", Content);
-    fclose(F);
-    return 1;
+    if (F == NULL)
+        return FALSE;
+
+    Ok = fprintf(F, "%s\n", Content) >= 0;
+    return fclose(F) == 0 && Ok;
 }
 
 /***************************************************************************

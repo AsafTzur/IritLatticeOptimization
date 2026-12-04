@@ -207,10 +207,18 @@ static int RunSimulation(OptWorkflowStateStruct *Opt)
 {
     switch (Opt -> Config.SimulationType) {
         case 1:
+            if (Opt -> Config.AnsysFixedForceY != 0.0 &&
+                Opt -> CurrentIteration > 1 && !RefreshAnsysMesh(Opt))
+                return FALSE;
             if (!AddAnsysStructuralDefinition(Opt)) {
                 fprintf(stderr,
                     "Failed to add configured ANSYS analysis definition "
                     "to INP.\n");
+                return FALSE;
+            }
+            if (Opt -> Config.AnsysFixedForceY != 0.0 &&
+                !WriteAnsysResultRequest(Opt)) {
+                fprintf(stderr, "ANSYS: could not write AnsysRequest.csv.\n");
                 return FALSE;
             }
             return RunAnsysBatch(Opt);
@@ -240,6 +248,64 @@ static int AbortTemporaryInp(FILE *Src, FILE *Dst, void *Allocation,
         IritFree(Allocation);
     remove(TempInp);
     return FALSE;
+}
+
+/***************************************************************************
+* DESCRIPTION:                                                             *
+* Accumulates baseline tributary areas for a flat, centered tip load.       *
+***************************************************************************/
+static int AccumulateAnsysTipFace(OptFEMModelStruct *FEM,
+                                  const char *Line,
+                                  const int FaceNodes[6][4],
+                                  CagdRType YMin, CagdRType YMax,
+                                  int *Selected)
+{
+    OptNodeStruct *Nodes[4];
+    const OptElementStruct *Elem = NULL;
+    int ElementId, Face, i, j;
+    char Prefix;
+    CagdRType CenterY = 0.0, TwiceArea = 0.0;
+
+    if (sscanf(Line, "%d , %c%d", &ElementId, &Prefix, &Face) != 3 ||
+        toupper((unsigned char) Prefix) != 'S' || Face < 1 || Face > 6)
+        return FALSE;
+    for (i = 0; i < FEM -> ElementCount; ++i) {
+        if (FEM -> Elements[i].Id == ElementId) {
+            Elem = &FEM -> Elements[i];
+            break;
+        }
+    }
+    if (Elem == NULL || Elem -> NodeCount != OPT_C3D8_NODE_COUNT)
+        return FALSE;
+    for (i = 0; i < 4; ++i) {
+        int Id = Elem -> NodeIds[FaceNodes[Face - 1][i]];
+
+        for (j = 0; j < FEM -> NodeCount && FEM -> Nodes[j].Id != Id; ++j)
+            ;
+        if (j == FEM -> NodeCount)
+            return FALSE;
+        Nodes[i] = &FEM -> Nodes[j];
+        if (!isfinite(Nodes[i] -> X) || !isfinite(Nodes[i] -> Y) ||
+            !isfinite(Nodes[i] -> Z) ||
+            fabs(Nodes[i] -> Z - Nodes[0] -> Z) > 1.0e-9)
+            return FALSE;
+        CenterY += Nodes[i] -> Y / 4.0;
+    }
+    if (CenterY < YMin || CenterY > YMax)
+        return TRUE;
+    for (i = 0; i < 4; ++i) {
+        j = (i + 1) % 4;
+        TwiceArea += (Nodes[i] -> X - Nodes[0] -> X) *
+                     (Nodes[j] -> Y - Nodes[0] -> Y) -
+                     (Nodes[j] -> X - Nodes[0] -> X) *
+                     (Nodes[i] -> Y - Nodes[0] -> Y);
+    }
+    if (!isfinite(TwiceArea) || TwiceArea == 0.0)
+        return FALSE;
+    for (i = 0; i < 4; ++i)
+        Nodes[i] -> FixedForceY += fabs(TwiceArea) / 8.0;
+    ++*Selected;
+    return TRUE;
 }
 
 /***************************************************************************
@@ -278,12 +344,17 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
     int InSupportSurface = FALSE;
     int HasSupportSurface = FALSE;
     int HasPressureSurface = FALSE;
+    int InTipSurface = FALSE, TipFaces = 0, SelectedTipFaces = 0;
+    int FixedForce, BuildForces;
+    CagdRType TipYMin = 0.0, TipYMax = 0.0;
     int I, J, K;
 
     if (Opt == NULL || OptIsBlank(Opt->Config.InpFile))
         return FALSE;
     SupportSideLabel = OptFaceLabel(Opt -> Config.FemSupportFace);
     PressureSideLabel = OptFaceLabel(Opt -> Config.FemPressureFace);
+    FixedForce = Opt -> Config.AnsysFixedForceY != 0.0;
+    BuildForces = FixedForce && !Opt -> AnsysForcesBuilt;
 
     /* Convert the exported SUPPORT element faces through the persistent
      * C3D8 connectivity, independently of skin thickness and XYZ shape. */
@@ -293,6 +364,17 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
         fprintf(stderr,
                 "ANSYS structural INP: FEM topology is unavailable.\n");
         return FALSE;
+    }
+    if (BuildForces) {
+        CagdRType Min = Opt -> FEM.Nodes[0].Y, Max = Min, Trim;
+
+        for (I = 0; I < Opt -> FEM.NodeCount; ++I) {
+            Min = IRIT_MIN(Min, Opt -> FEM.Nodes[I].Y);
+            Max = IRIT_MAX(Max, Opt -> FEM.Nodes[I].Y);
+        }
+        Trim = (Max - Min) * (1.0 - Opt -> Config.AnsysTipVFraction) / 2.0;
+        TipYMin = Min + Trim;
+        TipYMax = Max - Trim;
     }
 
     SupportNodeIds = (int*) OptAllocZero((size_t) Opt->FEM.NodeCount,
@@ -345,13 +427,16 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
 
         if (*P == '*') {
             InSupportSurface = FALSE;
+            InTipSurface = FALSE;
             if (OPT_STRNICMP(P, "*SURFACE", 8) == 0) {
                 if (strstr(P, "SUPPORT") != NULL) {
                     HasSupportSurface = TRUE;
                     InSupportSurface = TRUE;
                 }
-                if (strstr(P, "PRESSURE") != NULL)
+                if (strstr(P, "PRESSURE") != NULL) {
                     HasPressureSurface = TRUE;
+                    InTipSurface = BuildForces;
+                }
             }
         }
         else if (InSupportSurface && *P != '\0') {
@@ -409,6 +494,15 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
                 }
             }
         }
+        else if (InTipSurface && *P != '\0') {
+            ++TipFaces;
+            if (!AccumulateAnsysTipFace(&Opt -> FEM, P, C3D8FaceNodes,
+                                        TipYMin, TipYMax, &SelectedTipFaces)) {
+                fprintf(stderr, "ANSYS: invalid flat cantilever tip face: "
+                        "%s.\n", P);
+                return AbortTemporaryInp(Src, Dst, SupportNodeIds, TempInp);
+            }
+        }
 
         fputs(Line, Dst);
     }
@@ -417,6 +511,10 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
     Src = NULL;
 
     if (!HasSupportSurface || SupportFaceCount <= 0 || SupportNodeCount <= 0) {
+        if (FixedForce) {
+            fprintf(stderr, "ANSYS: fixed-force benchmark requires a clamp.\n");
+            return AbortTemporaryInp(Src, Dst, SupportNodeIds, TempInp);
+        }
         fprintf(stderr,
                 "ANSYS structural INP: SUPPORT has no usable C3D8 faces. "
                 "Writing the material without a clamp.\n");
@@ -427,6 +525,34 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
                 "ANSYS structural INP: named surface PRESSURE was not found.\n"
                 "Check DefineINPFaceSelections() and the exported INP.\n");
         return AbortTemporaryInp(Src, Dst, SupportNodeIds, TempInp);
+    }
+
+    if (BuildForces) {
+        CagdRType Area = 0.0;
+
+        for (I = 0; I < Opt -> FEM.NodeCount; ++I)
+            Area += Opt -> FEM.Nodes[I].FixedForceY;
+        if (!isfinite(Area) || Area <= 0.0) {
+            fprintf(stderr, "ANSYS: the centered tip region has no area.\n");
+            return AbortTemporaryInp(Src, Dst, SupportNodeIds, TempInp);
+        }
+        for (I = 0; I < Opt -> FEM.NodeCount; ++I) {
+            OptNodeStruct *Node = &Opt -> FEM.Nodes[I];
+
+            if (Node -> FixedForceY == 0.0)
+                continue;
+            for (J = 0; J < SupportNodeCount; ++J) {
+                if (SupportNodeIds[J] == Node -> Id) {
+                    fprintf(stderr, "ANSYS: load and clamp share node %d.\n",
+                            Node -> Id);
+                    return AbortTemporaryInp(Src, Dst, SupportNodeIds, TempInp);
+                }
+            }
+            Node -> FixedForceY = Opt -> Config.AnsysFixedForceY *
+                                  (Node -> FixedForceY / Area);
+        }
+        fprintf(stderr, "ANSYS: froze loads on %d of %d W-max faces.\n",
+                SelectedTipFaces, TipFaces);
     }
 
     fprintf(Dst, "\n** BEGIN ADDED ANSYS STRUCTURAL ANALYSIS DEFINITION\n");
@@ -443,9 +569,12 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
             SupportFaceCount,
             SupportNodeCount);
     fprintf(Dst, "** Material properties supplied by optimization config\n");
-    fprintf(Dst,
-            "** Applied normal pressure: %.17g Pa\n",
-            (double) Opt -> Config.FemPressurePa);
+    if (FixedForce)
+        fprintf(Dst, "** Fixed global Y resultant: %.17g N\n",
+                (double) Opt -> Config.AnsysFixedForceY);
+    else
+        fprintf(Dst, "** Applied normal pressure: %.17g Pa\n",
+                (double) Opt -> Config.FemPressurePa);
 
     if (SupportNodeCount > 0) {
         fprintf(Dst, "*NSET, NSET=SUPPORT_NODES\n");
@@ -488,15 +617,26 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
 
     /* Apply a true surface-normal pressure to the exported PRESSURE surface.
      * ANSYS External Model supports ABAQUS *DSLOAD entries with load type P. */
-    fprintf(Dst,
-            "*DSLOAD\n"
-            "PRESSURE, P, %.17g\n",
-            (double) Opt -> Config.FemPressurePa);
+    if (FixedForce) {
+        fprintf(Dst, "*CLOAD\n");
+        for (I = 0; I < Opt -> FEM.NodeCount; ++I) {
+            const OptNodeStruct *Node = &Opt -> FEM.Nodes[I];
+
+            if (Node -> FixedForceY != 0.0)
+                fprintf(Dst, "%d, 2, %.17g\n", Node -> Id,
+                        (double) Node -> FixedForceY);
+        }
+    }
+    else {
+        fprintf(Dst, "*DSLOAD\nPRESSURE, P, %.17g\n",
+                (double) Opt -> Config.FemPressurePa);
+    }
 
     fprintf(Dst, "*END STEP\n");
     fprintf(Dst, "** END ADDED ANSYS STRUCTURAL ANALYSIS DEFINITION\n");
 
-    fclose(Dst);
+    if (fclose(Dst) != 0)
+        return AbortTemporaryInp(Src, NULL, SupportNodeIds, TempInp);
     Dst = NULL;
 
 #ifdef _WIN32
@@ -516,19 +656,27 @@ static int AddAnsysStructuralDefinition(OptWorkflowStateStruct *Opt)
     }
 #endif
 
-    fprintf(stderr,
-            "ANSYS structural definition added: "
-            "support=body%d/%s, pressure=body%d/%s, "
-            "support_faces=%d, support_nodes=%d, "
-            "E=%.6g GPa, pressure=%.6g kPa.\n",
-            Opt -> Config.FemSupportBodyIndex,
-            SupportSideLabel,
-            Opt -> Config.FemPressureBodyIndex,
-            PressureSideLabel,
-            SupportFaceCount,
-            SupportNodeCount,
-            (double) (Opt -> Config.YoungsModulus * 1.0e-9),
-            (double) (Opt -> Config.FemPressurePa * 1.0e-3));
+    if (FixedForce) {
+        Opt -> AnsysForcesBuilt = TRUE;
+        fprintf(stderr, "ANSYS structural definition added: %d clamp nodes, "
+                "fixed Y force %.9g N.\n", SupportNodeCount,
+                (double) Opt -> Config.AnsysFixedForceY);
+    }
+    else {
+        fprintf(stderr,
+                "ANSYS structural definition added: "
+                "support=body%d/%s, pressure=body%d/%s, "
+                "support_faces=%d, support_nodes=%d, "
+                "E=%.6g GPa, pressure=%.6g kPa.\n",
+                Opt -> Config.FemSupportBodyIndex,
+                SupportSideLabel,
+                Opt -> Config.FemPressureBodyIndex,
+                PressureSideLabel,
+                SupportFaceCount,
+                SupportNodeCount,
+                (double) (Opt -> Config.YoungsModulus * 1.0e-9),
+                (double) (Opt -> Config.FemPressurePa * 1.0e-3));
+    }
 
     IritFree(SupportNodeIds);
     return TRUE;

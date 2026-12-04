@@ -1,5 +1,106 @@
 # Session Handoff
 
+## 2026-12-04 fixed-force ANSYS validation
+
+`main` was fast-forwarded and pushed to `be65e45`. The user then requested
+the ANSYS Workbench checklist on `feature/mma-ansys`. That checklist
+supersedes the earlier CalculiX plan as the implementation scope. See
+[D-021](DECISIONS.md#d-021--validate-fixed-force-ansys-results-before-using-mma)
+and the [result contract](../IRIT_MMA_ANSYS_TODO.md#fixed-force-ansys-result-contract).
+
+`legacy_fea.c` generates frozen nodal loads from the centered tip face band.
+`ansys_results.c` validates fresh solver CSVs, mesh IDs, force work, energy,
+volume, mass, and reactions. `test.c` checks and archives the solved design
+before the legacy SED update and records compliance and volume ratios. The
+config schema/parser and the cantilever example expose the fixed-force path.
+
+Ran `.build/ansys-mma/build.cmd` and `run-fixtures.py`. Release x64 built
+with NLopt. The installed Visual Studio project also built with
+`UseNLopt=true`, prebuilt IRIT libraries, disabled project-reference builds,
+and disabled file tracking after the dependency build hit a FileTracker
+access error. The resulting executable exported the example in geometry-only
+mode. The synthetic two-iteration run selected 18 of 90 faces,
+changed thickness, preserved identical CLOAD rows, and imported reversed
+CSV rows. The geometry-only mesh matched the original except for its path
+header. The pressure regression and invalid result rejection cases passed.
+Workbench, its project, and the journal were unavailable in the inspected
+paths. The live result and element-formulation gates remain open. Obtain
+the ANSYS CSV bundle and baseline solver input/output, then follow the
+checklist before changing the MMA update.
+
+## 2026-12-02 cantilever MMA plan
+
+The [HTML plan](../cantilever-mma-plan.html) includes the setup, benchmark
+evidence, design update, stopping criteria, and implementation sequence.
+
+The request is for a plan to minimize compliance at the uniform beam's mass
+with 20–50 optimization iterations. Implementation is intended for a new
+Git branch. The current `feature/passive-skin-element-ownership` worktree has
+pre-existing source and history edits. Preserve those changes when preparing
+the implementation baseline.
+
+Use `RUN/DefMaps/Beam1.itd`, `scale = 0.015`, aluminum, and the archived
+1,000 N load in −Y. Clamp W-min and use the centered 20% of the W-max
+element faces. Freeze baseline nodal force weights. The config shortcut points
+to a Winglet setup, so stage a dedicated CalculiX run under `RUN`. See the
+[cantilever benchmark observations](THESIS_NOTES.md#cantilever-mma-benchmark-planning)
+for the archive comparison and measured starting design.
+
+Plan one thickness per neighbour group. Compute full-model compliance from
+solver energy and validate against force work. Use local C3D8 stiffness and
+volume derivatives with an independent finite-difference check. Use the
+installed NLopt MMA on normalized local models within adaptive move bounds.
+Anchor a fixed mass to the uniform baseline, use FE volume during ordinary
+steps, and audit IRIT volume at baseline, a checkpoint, and the final design.
+Only accepted, solved thicknesses enter convergence history. Keep the best
+feasible solved design and stop at 50 production FE evaluations at the latest.
+
+The existing NLopt smoke executable reported 2.11.0. A two-variable
+inequality-constrained DLL smoke test returned `NLOPT_XTOL_REACHED` at about
+`[0.5, 0.5]`. Scratch `--geometry-only` exports and INP comparisons are
+under `.build/mma-plan`. The handoff and thesis notes record this planning
+work. No optimizer sources or active run files were edited, no branch was
+created, and no new structural solve was performed.
+
+## 2026-11-27 audit of exact Winglet segmentation
+
+The active runtime configuration uses exact local tiling with
+`lattice_count_u = [1,1,1,2,3], [1,1,1,2,3]`,
+`lattice_count_v = 10, [1,1,2,1]`, and `lattice_count_w = 1, 1`.
+Inspection of `Winglet_knots.itd` found identical five-span U knot vectors,
+one V span on WINGTV, four V spans on JOINTTV, and one W span per body.
+The configuration requests 80 wing tiles and 40 joint tiles. In exact mode
+`test.c` passes those counts through the same IRIT interval mechanism as
+`SegmentedTiling.c`. The example additionally requests low-order fitting
+with `ApproxLowOrder = 4`. The optimizer uses value 2, which bypasses
+that fit in the installed IRIT source.
+
+An ITD control-net comparison found that WINGTV V-min and JOINTTV V-min
+are coincident after reversing W. Their closest aligned control nets match
+exactly and share the same U/W knots and degrees. The rectangular logical
+stack instead places the first body's V-max next to the second body's
+V-min, so its default neighbour pairing does not describe this seam.
+See [the Winglet interface observation](THESIS_NOTES.md#winglet-interface-orientation).
+
+## 2026-11-27 Winglet skin generation performance
+
+The user's active Winglet run used exact local tiling with 120 tiles and
+0.1 skin on W-min and W-max. It was still generating after several minutes.
+The code raised degree and inserted four knots per span in all three axes
+of every patch in a skinned tile. IRIT's exact composition subdivides at
+interior knots and the INP exporter subdivides at C1 discontinuities.
+The advisor's multiple-wall example in `../scripts/micro2strct.irt` passes
+the tile directly to `MicroStrct`. See [D-020](DECISIONS.md#d-020--keep-compact-trivariates-for-skin-deformation).
+
+`test.c` removes knot insertion and retains degree elevation for FFD
+only. `opt_config.txt` documents the mode choice. Ran the Visual C++ build,
+the paired benchmark, `final_checks.py`, and the C3D8 center, Gauss, and
+corner checks under `.build/skinperf`. The 500-tile FFD build exported in
+14.77 s at mesh sample 4. The exact box bound 154 elements and the 120-tile
+FFD Winglet bound 29,160 elements on two exports after a thickness change.
+Corner sampling flagged 16 lattice elements on the 500-tile case. An
+external solver was outside the benchmark.
+
 ## 2026-11-27 segmented tiling
 
 Implemented one scalar or one span list per body and axis. For example,

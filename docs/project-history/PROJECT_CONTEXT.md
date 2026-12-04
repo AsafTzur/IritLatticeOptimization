@@ -20,6 +20,8 @@ thicknesses over repeated iterations.
   initializes, populates, validates, and releases `OptConfigStruct` inputs.
 - `legacy_fea.c/.h`: removable compatibility module containing the CalculiX
   backend and the temporary configuration-driven ANSYS INP additions.
+- `ansys_results.c`: private importer and consistency checks for the optional
+  fixed-force ANSYS cantilever validation path.
 - `opt_config.txt`: editable run, material, optimization, and path settings.
 
 The `t1` directory contains older comparison copies. It is not a substitute
@@ -66,6 +68,11 @@ The temporary structural FEM adapter reads material properties, pressure, and
 support/load regions from `OptConfigStruct`. Regions are specified by a
 zero-based macro-body index and one of six parametric faces; support DOFs are
 fixed-translation flags in X/Y/Z order.
+
+The opt-in ANSYS cantilever mode uses fixed global Y nodal loads from the
+centered W-max tip band and consumes a solved CSV bundle. It uses that bundle
+with the existing SED update for validation. The ordinary pressure workflow
+retains its existing format. See the [ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md).
 
 ## Terminology
 

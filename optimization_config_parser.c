@@ -452,6 +452,7 @@ void OptimizationConfigInit(OptConfigStruct *Config)
     Config->FemPressureBodyIndex = 1;
     Config->FemPressureFace = OPT_FACE_W_MIN;
     Config->FemPressurePa = 5.0e3;
+    Config->AnsysTipVFraction = 0.2;
     Config->LatticeCountU = -1;
     Config->LatticeCountV = -1;
     Config->LatticeCountW = -1;
@@ -562,6 +563,8 @@ static int ConfigHandleEntry(const char *Key, const char *Value, void *Context)
     if (strcmp(Key, "fem_pressure_face") == 0)
         return ConfigParseFace(Value, &Config->FemPressureFace);
     CONFIG_REAL("fem_pressure_pa", FemPressurePa);
+    CONFIG_REAL("ansys_fixed_force_y_n", AnsysFixedForceY);
+    CONFIG_REAL("ansys_tip_v_fraction", AnsysTipVFraction);
     if (strcmp(Key, "lattice_count_u") == 0) {
         if (!ConfigParseAxisCounts(Value, Config, 0)) return FALSE;
         Config->LatticeCountU = Config->LatticeCountLists[0][0]; return TRUE;
@@ -712,6 +715,25 @@ int OptimizationConfigValidate(const OptConfigStruct *Config)
     if (Config->LatticeCountListLengths[0] != Config->LatticeCountListLengths[1] ||
         Config->LatticeCountListLengths[0] != Config->LatticeCountListLengths[2])
         return FALSE;
+    if (!isfinite(Config->AnsysFixedForceY))
+        return FALSE;
+    if (Config->AnsysFixedForceY != 0.0 &&
+        (Config->SimulationType != 1 || HasSkin ||
+         Config->LatticeCountListLengths[0] != 1 ||
+         Config->FemSupportBodyIndex != 0 || Config->FemPressureBodyIndex != 0 ||
+         Config->FemSupportFace != OPT_FACE_W_MIN ||
+         Config->FemPressureFace != OPT_FACE_W_MAX ||
+         !Config->FemSupportDofs[0] || !Config->FemSupportDofs[1] ||
+         !Config->FemSupportDofs[2] ||
+         !isfinite(Config->AnsysTipVFraction) ||
+         Config->AnsysTipVFraction <= 0.0 || Config->AnsysTipVFraction > 1.0 ||
+         Config->TargetVolumeFraction != 0.0 ||
+         (Config->OptimizationAlgorithm != 0 &&
+          Config->OptimizationAlgorithm != 3))) {
+        fprintf(stderr, "ANSYS fixed-force validation requires the single-body "
+                "unskinned W-min/W-max cantilever and SED algorithm 0 or 3.\n");
+        return FALSE;
+    }
     for (Axis = 0; Axis < 3; ++Axis) {
         const int *Totals = Config->LatticeCountLists[Axis];
         const OptLatticeSegmentsStruct *Segments = Config->LatticeSegments[Axis];

@@ -33,6 +33,8 @@ typedef struct OptConfigStruct {
     int FemPressureBodyIndex;
     int FemPressureFace;
     CagdRType FemPressurePa;
+    CagdRType AnsysFixedForceY;
+    CagdRType AnsysTipVFraction;
     int LatticeCountU, LatticeCountV, LatticeCountW;
     int *LatticeCountLists[3];   /* U/V/W arrays of per-body total counts. */
     int LatticeCountListLengths[3];

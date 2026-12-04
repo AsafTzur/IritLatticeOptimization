@@ -52,6 +52,11 @@ fem_support_dofs = [1, 1, 1]
 fem_pressure_body = 1
 fem_pressure_face = w_min
 fem_pressure_pa = 5000
+# Optional ANSYS linear cantilever validation. Zero keeps pressure loading.
+# A nonzero value replaces pressure with a fixed force in global Y and reads
+# the SI result CSVs listed in docs/IRIT_MMA_ANSYS_TODO.md.
+ansys_fixed_force_y_n = 0
+ansys_tip_v_fraction = 0.2
 mesh_sample = 4
 
 density = 930

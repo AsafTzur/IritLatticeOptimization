@@ -1,5 +1,20 @@
 # Design Decisions
 
+## D-021 — Validate fixed-force ANSYS results before using MMA
+
+The first cantilever sensitivity check needs geometry-independent external
+loads. The benchmark applies a fixed global Y nodal force vector weighted by
+the baseline face areas. The established ANSYS pressure mode remains
+selectable for production pressure cases. The benchmark only enables the
+existing SED updates until actual Workbench results validate the element
+formulation and independent finite differences. See the
+[ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md).
+
+The result contract uses SI values and original IRIT mesh IDs. The exporter
+returns a completion token after writing the current solved result set.
+The optimizer checks the imported force vector, reaction balance, work and
+elastic energy, and mass before accepting it for a design update.
+
 ## D-020 — Keep compact trivariates for skin deformation
 
 Date: 2026-11-27
