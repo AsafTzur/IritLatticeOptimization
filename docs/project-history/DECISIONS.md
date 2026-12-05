@@ -1,5 +1,22 @@
 # Design Decisions
 
+## D-022 — Qualify ANSYS MMA on the solved cantilever
+
+Algorithm 1 builds grouped thickness updates using a local B-bar energy
+evaluator and independently checks that model against the current ANSYS
+results. It checks six derivatives using full solves on both the uniform
+and first heterogeneous design. Those solves count against the same cap.
+The first implementation covers the axis-aligned, affine, unskinned cross
+benchmark with fixed nodal loads. Local samples must match the original
+mesh by position and agree at shared nodes.
+
+IRIT's cross-tile generator uses different junction expansions for uniform
+and unequal radii when the center-shape parameter is nonzero. A small change
+from a uniform thickness then caused a finite volume jump. For the fixed-
+force benchmark, zero center shape makes the two formulas agree at equal
+radii and gives the SED and MMA comparisons the same geometry definition.
+Measured volume is constrained to 99.5–100% of the new uniform baseline.
+
 ## D-021 — Validate fixed-force ANSYS results before using MMA
 
 The first cantilever sensitivity check needs geometry-independent external

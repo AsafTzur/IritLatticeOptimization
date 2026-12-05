@@ -195,6 +195,27 @@ all six scratch exports. Uniform thicknesses 0.04, 0.10, 0.126, 0.1372, and
 exact exports. Heterogeneous thicknesses and compliance remain unverified on
 this setup.
 
+For the fixed-force MMA benchmark, the IRIT type-0 cross at constant
+nonzero center shape showed a finite change in junction volume when the
+first arm radius changed from the all-equal case. With zero center shape,
+both junction formulas agree in the limit of equal radii. The full Beam1
+mesh at 0.1738 uses about 0.4456 kg with this setting. Compare optimized and
+uniform results using the same junction rule and force vector.
+
+The local compliance derivative is computed from changes in the energy of
+the affected tiles at frozen displacement. The code checks volumetric and
+elastic energy agreement before using the derivatives and qualifies them
+with full-solve differences. Local samples reproduce the INP, including
+node correspondences at merged interfaces. See
+[D-022](DECISIONS.md#d-022--qualify-ansys-mma-on-the-solved-cantilever).
+
+The full Beam1 workflow test used a synthetic one-mode solver backed by the
+local element evaluator. It retained the INP loads across all 26 accepted
+designs, used 50 solves including 24 probes, and saved a final mass ratio
+of 0.99547. The normalized compliance of 0.62915 measures the synthetic
+model. The live ANSYS element and sensitivity check is still needed for
+benchmark evidence. [Run summary](../cantilever-mma-plan.html#verification)
+
 ## Evidence still needed
 
 - For the fixed-load ANSYS cantilever, compare force work, twice integrated

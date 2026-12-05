@@ -3,6 +3,33 @@
 This log records material project changes. Entries made before local source
 control is initialized may be reconstructed from local files and timestamps.
 
+## 2026-12-04 — Enable fixed-force ANSYS MMA
+
+`ansys_mma.c` gives fixed-force algorithm 1 its own validation, trial
+acceptance, and solve-budget workflow. `ansys_mma_mesh.c` maps local IRIT
+tile samples to persistent FE nodes and differentiates frozen-displacement
+energy and element volume. `ansys_hex8.c` implements the B-bar benchmark
+element model. The optimizer shares neighbour thicknesses, checks measured
+element output and full-solve finite differences, screens candidate volume,
+and retains the best feasible solved design. The ordinary pressure workflow
+retains its previous geometry and update rules.
+
+The fixed-force cross-tile benchmark uses zero center-shape parameter to
+remove the jump at equal arm radii. The example uniform start of 0.1738
+gives approximately 0.4456 kg on the full benchmark mesh. Added a Release
+x64 Windows build script and the first-run checklist.
+
+The published build script compiled and linked with NLopt 2.11.0. A
+separate build without NLopt also linked. The Hex8 analytical fixture
+passed rigid translation, uniform strain, volume, and inverted-element
+checks. The synthetic solver uses a fixed one-mode displacement basis and
+the available element evaluator. The reduced and full Beam1 benchmarks
+each passed 12 finite-difference checks and accepted 26 designs in 50
+solves. The full `run-mma.py full` fixture finished at 99.55% of baseline
+mass, retained identical nodal load records, and restored its archived
+best INP byte for byte. The legacy pressure, SED, geometry-only, and
+invalid-export fixtures passed. No live ANSYS solve ran in this workspace.
+
 ## 2026-12-04 — Consolidate solver result readers
 
 Moved the design summary and legacy SED/volume import out of `test.c` into

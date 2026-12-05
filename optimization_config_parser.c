@@ -729,9 +729,21 @@ int OptimizationConfigValidate(const OptConfigStruct *Config)
          Config->AnsysTipVFraction <= 0.0 || Config->AnsysTipVFraction > 1.0 ||
          Config->TargetVolumeFraction != 0.0 ||
          (Config->OptimizationAlgorithm != 0 &&
+          Config->OptimizationAlgorithm != 1 &&
           Config->OptimizationAlgorithm != 3))) {
-        fprintf(stderr, "ANSYS fixed-force validation requires the single-body "
-                "unskinned W-min/W-max cantilever and SED algorithm 0 or 3.\n");
+        fprintf(stderr, "ANSYS fixed force requires the single-body unskinned "
+                "W-min/W-max cantilever and algorithm 0, 1 or 3.\n");
+        return FALSE;
+    }
+    if (Config->AnsysFixedForceY != 0.0 &&
+        Config->OptimizationAlgorithm == 1 &&
+        (Config->LatticeType != 0 || !Config->UseMicroStructFFD ||
+         !isfinite(Config->MinimumThickness) || Config->MinimumThickness <= 0.0 ||
+         !isfinite(Config->InitialThickness) ||
+         Config->InitialThickness < Config->MinimumThickness ||
+         Config->InitialThickness > 0.22 || Config->MaxIterations > 50)) {
+        fprintf(stderr, "ANSYS MMA requires type-0 FFD, thickness bounds "
+                "within (0, 0.22], and at most 50 structural solves.\n");
         return FALSE;
     }
     for (Axis = 0; Axis < 3; ++Axis) {

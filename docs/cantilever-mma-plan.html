@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cantilever MMA optimization plan</title>
+  <title>Beam1 cantilever MMA run guide</title>
   <style>
     :root { color-scheme: light; --ink: #152434; --muted: #45586c; --accent: #135b61; --border: #d6e1e7; --wash: #f0f6f7; }
     * { box-sizing: border-box; }
@@ -45,15 +45,15 @@
 <body>
   <main>
     <header>
-      <p class="date"><time datetime="2026-12-02">2 December 2026</time> · IRIT lattice optimization</p>
-      <h1>Cantilever MMA optimization plan</h1>
-      <p class="lead">Reduce compliance by redistributing thickness in an aluminum lattice. Start with uniform thickness <strong>0.1372</strong> and hold the finished design within <strong>0.5% of the uniform baseline mass</strong>.</p>
+      <p class="date"><time datetime="2026-12-04">4 December 2026</time> · IRIT lattice optimization</p>
+      <h1>Beam1 cantilever MMA run guide</h1>
+      <p class="lead">Redistribute lattice thickness to minimize compliance at <strong>99.5–100% of the uniform baseline mass</strong>. On <code>feature/mma-ansys</code>, set <code>optimization_algorithm = 1</code> to use MMA with ANSYS Workbench.</p>
       <nav aria-label="Report sections">
         <a href="#setup">Run setup</a>
-        <a href="#evidence">Benchmark evidence</a>
+        <a href="#verification">Latest verification</a>
         <a href="#update">Design update</a>
         <a href="#stopping">Stopping criteria</a>
-        <a href="#implementation">Implementation</a>
+        <a href="#implementation">First run</a>
         <a href="#references">Sources</a>
       </nav>
     </header>
@@ -69,18 +69,30 @@
             <tr><th scope="row">Support</th><td>Clamp all three translations on body 0 at <code>w_min</code>, corresponding to W = 0 mm.</td></tr>
             <tr><th scope="row">Load</th><td>Apply a total of 1,000 N in −Y on <code>w_max</code> at W = 300 mm. Select element faces across U within the central band in V, from −7.5 to +7.5 mm by face centroid.</td></tr>
             <tr><th scope="row">Lattice and mesh</th><td>Type 0 cross, zero skin thickness on all faces, 2 × 5 × 20 tiles in U/V/W, <code>mesh_sample = 4</code>, FFD enabled, and a fixed tile layout.</td></tr>
-            <tr><th scope="row">Thickness</th><td>Uniform seed <strong>0.1372</strong>. Use provisional bounds <strong>0.04–0.22</strong> in the code’s thickness units.</td></tr>
+            <tr><th scope="row">Thickness</th><td>Uniform seed <strong>0.1738</strong>, with bounds <strong>0.04–0.22</strong> in the code’s thickness units. The fixed-force cross junction uses zero center shape so small radius changes produce smooth volume changes at the uniform seed.</td></tr>
             <tr><th scope="row">Move limits</th><td>Start at ±5% of each current thickness. Increase to at most ±10% when the local model predicts measured response well.</td></tr>
-            <tr><th scope="row">Solver and budget</th><td>CalculiX with NLopt MMA. Target at least 20 accepted, analyzed designs and cap the production run at 50 structural evaluations.</td></tr>
+            <tr><th scope="row">Solver and budget</th><td>ANSYS Workbench with NLopt MMA. The 50-solve budget includes the baseline, 24 gradient probes, and all trial solves.</td></tr>
           </tbody>
         </table>
       </div>
     </section>
 
-    <section id="evidence">
-      <h2>Benchmark evidence</h2>
-      <p>The archived CalculiX run used a byte-identical beam, the same scale and aluminum properties, and a 1,000 N transverse load. Summing the archived element results gives <strong>0.44542 kg</strong> and <strong>1.25570 J</strong> of compliance. The archive used a wider load band, so use it as a setup reference and solve a fresh uniform baseline for the compliance comparison. <a href="../../../Asaf/RUN/Arch/20261017_111645/Run_1/DesignParameters.txt">Archived design parameters</a> · <a href="project-history/THESIS_NOTES.md#cantilever-mma-benchmark-planning">Benchmark evidence in the thesis notes</a></p>
-      <p>The scratch mesh at <strong>0.1372</strong> gives a mesh-derived mass of <strong>0.44632 kg</strong> and contains <strong>37,800 C3D8 elements</strong>. The central V band contains <strong>18 of 90 tip faces</strong>, with identical selected face IDs across the six uniform exports. FFD and exact deformation gave the same seed connectivity and agreed on node coordinates to numerical precision. The tested uniform designs passed the sampled Gauss-point and corner Jacobian checks. Heterogeneous candidates still require validation. <a href="../.build/mma-plan/seed-ffd/optimized_geo.inp">Scratch FFD export</a></p>
+    <section id="verification">
+      <h2>Latest verification</h2>
+      <p>A synthetic linear solver with one displacement mode exercised the full 37,800-element Beam1 mesh. It checked all 12 sensitivity comparisons, preserved the forces from the central 18 of 90 tip faces, and restored the lowest-compliance solved design at the 50-solve cap. Live ANSYS qualification is pending.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Synthetic result</th><th scope="col">Uniform baseline</th><th scope="col">Best accepted design</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Accepted design</th><td>1</td><td>26</td></tr>
+            <tr><th scope="row">Structural solve</th><td>1</td><td>50</td></tr>
+            <tr><th scope="row">Mass</th><td>0.445583 kg</td><td>0.443564 kg (99.55%)</td></tr>
+            <tr><th scope="row">Normalized compliance</th><td>1.00000</td><td>0.62915</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Local exports in <code>.build/ansys-mma/latest-synthetic-result</code> include the best INP, thickness CSV, result tables, and complete trial history.</p>
+      <p>The historical CalculiX beam weighed 0.44542 kg and used a wider load band. Use the new uniform ANSYS baseline for the compliance comparison. <a href="project-history/THESIS_NOTES.md#cantilever-mma-benchmark-planning">Benchmark evidence in the thesis notes</a></p>
     </section>
 
     <section id="update">
@@ -88,23 +100,23 @@
       <ol>
         <li>
           <h3>Solve and validate the uniform baseline</h3>
-          <p>Select the W-max faces once. Distribute the 1,000 N resultant to their nodes using baseline face areas and freeze the nodal force weights and IDs. Verify that clamp reactions balance the load and that baseline compliance satisfies <span class="equation">C<sub>0</sub> = f<sup>T</sup>u = 2U</span>, where <var>U</var> is whole-model elastic strain energy. Replace the current CalculiX coordinate-band load selection for this benchmark. The existing ANSYS adapter applies surface-normal pressure. <a href="../legacy_fea.c">Solver adapter</a></p>
+          <p>The INP writer selects the W-max faces once and freezes the nodal force weights and IDs. The optimizer checks <span class="equation">C<sub>0</sub> = f<sup>T</sup>u = 2U</span> using the prescribed force vector and the whole-model elastic strain energy <var>U</var>. A clamp reaction check is optional when commissioning the Workbench model. <a href="../legacy_fea.c">Solver adapter</a></p>
         </li>
         <li>
           <h3>Make each neighbour group one thickness variable</h3>
-          <p>Reuse the existing groups and give unmatched arms independent variables. Copy each group value into its member arms before geometry generation. Tying the variables directly removes the need for an averaging pass that could alter the candidate’s mass. Minimize <var>C</var>/<var>C</var><sub>0</sub> with a fixed mass band of <strong>99.5–100% of the measured baseline</strong>. The existing MMA function uses energy-over-thickness estimates and can reset its target to the current volume. Replace both behaviors for this benchmark. <a href="../test.c">Current workflow and MMA code</a></p>
+          <p>Each neighbour group shares one value across its member arms. Unmatched arms have independent variables. The optimizer minimizes <var>C</var>/<var>C</var><sub>0</sub> within the fixed baseline mass band. <a href="../ansys_mma.c">MMA workflow</a></p>
         </li>
         <li>
           <h3>Calculate and verify geometry sensitivities</h3>
-          <p>Perturb one shared thickness at a time and recompute local C3D8 stiffness and volume for the affected elements, including the junction. Reuse the current solved displacement for the fixed-load compliance derivative <span class="equation">∂C/∂t<sub>i</sub> = −u<sup>T</sup>(∂K/∂t<sub>i</sub>)u</span>. Use local element calculations for the derivative and check the predictions against full finite-difference solves near the clamp, at midspan, and near the load before starting the production run.</p>
+          <p>Perturb one thickness at a time and recompute local B-bar Hex8 energy and volume for the affected elements, including the junction. Reuse the solved displacement for the fixed-load compliance derivative <span class="equation">∂C/∂t<sub>i</sub> = −u<sup>T</sup>(∂K/∂t<sub>i</sub>)u</span>. Check six sensitivities by full central differences at the uniform baseline and repeat at the first feasible heterogeneous trial.</p>
         </li>
         <li>
           <h3>Propose candidates with NLopt MMA</h3>
-          <p>Call <code>NLOPT_LD_MMA</code> on normalized local models of compliance and volume, both anchored at the last solved design. Use two normalized inequalities for the upper and lower mass limits. Check mesh validity and estimated mass before a trial solve. Use measured compliance to accept the step or reduce the move limit. Keep the last two accepted thickness vectors to detect oscillation and tighten moves for oscillating variables. A small inequality-constrained smoke test ran successfully with the installed NLopt 2.11.0 DLL. <a href="https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/">NLopt MMA algorithm</a> · <a href="https://nlopt.readthedocs.io/en/latest/NLopt_Reference/">C API</a></p>
+          <p><code>NLOPT_LD_MMA</code> uses normalized local models of compliance and volume, both anchored at the last accepted design. Two inequalities define the mass band. The code checks mesh validity and estimated mass before a trial solve and uses measured compliance and volume to accept the step or reduce the move limit. <a href="https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/">NLopt MMA algorithm</a></p>
         </li>
         <li>
           <h3>Use FE volume for normal steps</h3>
-          <p>Measure both IRIT and FE volume at the uniform baseline. On ordinary iterations, integrate the volumes from the exported mesh before solving and cross-check them against CalculiX <code>EVOL</code>. Check IRIT volume around iteration 15 and on the final candidate. If the difference threatens the mass tolerance, recalibrate the estimate and verify the corrected design before reporting it. Keep the baseline mass target fixed throughout.</p>
+          <p>Use the first ANSYS volume as the reference for the entire run. Integrate element volume locally to screen trials before launching Workbench. Verify solved candidates with the fresh ANSYS volume export.</p>
         </li>
       </ol>
     </section>
@@ -113,18 +125,18 @@
       <h2>Stopping criteria and comparison</h2>
       <ul>
         <li>Allow convergence from accepted design 20 onward, counting the uniform baseline as design 1.</li>
-        <li>Stop when the maximum absolute thickness change is at most <strong>0.001</strong> for three consecutive accepted updates and the mass is within tolerance.</li>
-        <li>Cap the production run at <strong>50 structural evaluations</strong>, including rejected trials. Save the best feasible solved design and its termination reason.</li>
-        <li>Record the thickness CSV, compliance, mass, maximum thickness change, and acceptance status. Compare the best design with the fresh uniform design under identical loads and mesh settings, then check both on a finer mesh.</li>
+        <li>With the example settings, convergence requires three consecutive accepted updates with maximum absolute thickness change ≤ <strong>0.001</strong> and compliance reduction ≤ <strong>0.1% of baseline compliance</strong>.</li>
+        <li>Stop at <strong>50 structural solves</strong>, including the gradient probes and rejected trials, or earlier if the validation or update fails. Restore the best feasible solved design.</li>
+        <li>Review <code>MMAHistory.csv</code>, <code>MMAGradients_*.csv</code>, and <code>MMABest.csv</code> alongside the INP and thickness CSV.</li>
       </ul>
     </section>
 
     <section id="implementation">
-      <h2>Implementation and Git</h2>
-      <p>Preserve the pending worktree changes and create <code>feature/mma-cantilever</code> when implementation starts. Keep <code>IritOptRun</code> as the public entry point. Put the MMA update and callbacks in one C module and reuse the existing parser, mesh ownership, topology, and CSV code. Build Release x64 with <code>UseNLopt=true</code>.</p>
-      <p>Give the cantilever a dedicated run directory under <code>C:\irit\Asaf\RUN</code>. The existing <code>opt_config.txt_ShortCut.lnk</code> resolves to <code>C:\irit\irit\windowsVC2022\ntbin64\opt_config.txt</code>, which currently points to the Winglet setup. <a href="../../../Asaf/RUN/DefMaps/Beam1.itd">Beam1 input</a></p>
-      <aside class="callout" aria-label="Current status">
-        <p><strong>Current status.</strong> The geometry export and NLopt smoke checks are complete. The benchmark solve, sensitivity validation, optimization run, and implementation branch are pending. <a href="project-history/SESSION_HANDOFF.md">Session handoff</a></p>
+      <h2>First Workbench run</h2>
+      <p>Use the Visual Studio 2022 x64 Native Tools Command Prompt and run <code>build-ansys-mma.cmd</code> in the checkout. Copy the example config into a dedicated cantilever run, fill in the three Workbench paths, and put <code>Beam1.itd</code> in <code>work_dir</code>. <a href="ansys-cantilever.opt_config.txt">Example config</a></p>
+      <p>Check the imported topology and SOLID185 options in <code>ds.dat</code>. Configure the journal to refresh the four required CSVs beside <code>optimized_geo.inp</code> before exiting each solve. <a href="IRIT_MMA_ANSYS_TODO.md#before-the-first-mma-run">Checklist and CSV contract</a></p>
+      <aside class="callout" aria-label="Run command">
+        <p><code>.build\mma-release\test64.exe "path\to\opt_config.txt"</code></p>
       </aside>
     </section>
 

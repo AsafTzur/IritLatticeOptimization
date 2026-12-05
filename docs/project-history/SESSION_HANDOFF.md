@@ -1,5 +1,37 @@
 # Session Handoff
 
+## 2026-12-04 cantilever MMA implementation
+
+The user asked to run algorithm 1, push the implementation, and obtain a
+first-run checklist for the machine with ANSYS. The
+[runnable example](../ansys-cantilever.opt_config.txt) and
+[first-run checklist](../IRIT_MMA_ANSYS_TODO.md#before-the-first-mma-run)
+use Beam1, 0.1738 uniform thickness, and a 50-solve cap.
+
+`ansys_mma.c` owns the workflow, trust bounds, acceptance, and history.
+`ansys_mma_mesh.c` owns the local geometry derivatives and sample mapping.
+`ansys_hex8.c` evaluates the B-bar model, which is checked against solver
+exports. `test.c` dispatches the fixed-force workflow and gives the cross
+junction a consistent expansion across equal and unequal radii. See
+[D-022](DECISIONS.md#d-022--qualify-ansys-mma-on-the-solved-cantilever).
+
+Build with `build-ansys-mma.cmd` from the x64 Visual Studio tools prompt.
+Ran the published build, `run-fixtures.py`, the Hex8 analytical fixture, and
+`run-mma.py small` and `run-mma.py full` under `.build/ansys-mma`. Both
+synthetic benchmarks passed 12 gradient checks and accepted 26 designs
+within the 50-solve cap. The full fixture finished at 99.55% of baseline
+mass and restored the archived best INP byte for byte with frozen loads.
+The [HTML report](../cantilever-mma-plan.html) records the run. The local
+best INP, thicknesses and result tables are in
+`.build/ansys-mma/latest-synthetic-result`.
+
+The synthetic solver uses one fixed displacement basis and exercises the
+optimization workflow.
+The remaining external dependency is a live Workbench project and journal
+that produce the four existing result files. The real element and gradient
+checks must run on that machine. Keep the first solver input and output
+with the run for inspection if qualification fails.
+
 ## 2026-12-04 fixed-force ANSYS validation
 
 `main` was fast-forwarded and pushed to `be65e45`. The user then requested

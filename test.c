@@ -197,6 +197,7 @@ typedef struct UserMicroLocalDataStruct {
     int Counts[3];
     int GridOrigin[3];
     int BodyIndex;             /* Zero-based macro body / set index. */
+    CagdBType Quiet;            /* Local geometry probes omit progress. */
     const OptBodyTilingStruct *SpanTiling;
 } UserMicroLocalDataStruct;
 
@@ -285,6 +286,10 @@ static int RunWorkflow(OptWorkflowStateStruct *Opt);
 static int InitLegacyDataFile(OptWorkflowStateStruct *Opt);
 static int RunIRITIntegrated(OptWorkflowStateStruct *Opt, int Mode);
 static int ProcessIterationData(OptWorkflowStateStruct *Opt, int Iter);
+#ifdef HAVE_NLOPT
+static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt,
+                              const char *RunFolder);
+#endif
 static int OrganizeResults(OptWorkflowStateStruct *Opt,
                            const char *SourceFolder,
                            const char *TargetBaseFolder,
@@ -556,6 +561,16 @@ static int RunWorkflow(OptWorkflowStateStruct *Opt)
                 Opt -> FolderName);
     EnsureDirectoryRecursive(TargetBaseFolder);
 
+    if (Opt -> Config.AnsysFixedForceY != 0.0 &&
+        Opt -> Config.OptimizationAlgorithm == 1) {
+#ifdef HAVE_NLOPT
+        return RunAnsysMMAWorkflow(Opt, TargetBaseFolder);
+#else
+        fprintf(stderr, "ANSYS MMA requires Release x64 with UseNLopt=true.\n");
+        return FALSE;
+#endif
+    }
+
     if (!InitLegacyDataFile(Opt))
         OptFatalF("Failed to initialize legacy data file: %s",
                   Opt -> Config.DataNewFile);
@@ -719,6 +734,10 @@ static int RunIRITIntegrated(OptWorkflowStateStruct *Opt, int Mode)
 ***************************************************************************/
 #include "ansys_results.c"
 #include "legacy_fea.c"
+#ifdef HAVE_NLOPT
+#include "ansys_hex8.c"
+#include "ansys_mma.c"
+#endif
 
 /***************************************************************************
 * DESCRIPTION:                                                             *
@@ -2421,7 +2440,8 @@ static IritPrsrObjectStruct *PreProcessTile(
     Index = GlobalTile[0] + Opt -> Config.LatticeCountU *
             (GlobalTile[1] + Opt -> Config.LatticeCountV * GlobalTile[2]);
 
-    fprintf(stderr,
+    if (!LclData -> Quiet)
+        fprintf(stderr,
             "Index:[%d], Tile[%d,%d,%d] from "
             "(%.3f, %.3f %.3f) to (%.3f, %.3f, %.3f)\r",
             Index,
@@ -2525,6 +2545,15 @@ static IritPrsrObjectStruct *PreProcessTile(
                                       Opt -> Legacy.Data[BaseIndex + 5][1],
                                       Circle, FaceSkin[OPT_FACE_U_MIN])) {
                 return NULL;
+            }
+
+            /* IRIT expands uniform and varying junctions differently for
+             * nonzero CntrShape. Zero removes the finite jump at equal radii
+             * and gives SED and MMA the same fixed-force benchmark geometry. */
+            if (Opt -> Config.AnsysFixedForceY != 0.0) {
+                UMinPrms.CntrShape = UMaxPrms.CntrShape = 0.0;
+                VMinPrms.CntrShape = VMaxPrms.CntrShape = 0.0;
+                WMinPrms.CntrShape = WMaxPrms.CntrShape = 0.0;
             }
 
             Tile = IritUserMicro3DCrossTile(&UMinPrms,
@@ -2960,10 +2989,13 @@ static int GenerateMicroStructures(OptWorkflowStateStruct* Opt, int Mode)
         BodyMS = NULL; /* MS owns the appended body object. */
     }
 
-    Opt -> LatticeVol = ComputeOwnedObjVol(
-        MS, OPT_ELEMENT_OWNER_LATTICE) * ScaleVol;
-    Opt -> PassiveSkinVol = ComputeOwnedObjVol(
-        MS, OPT_ELEMENT_OWNER_PASSIVE_SKIN) * ScaleVol;
+    if (Mode != 0 || Opt -> Config.AnsysFixedForceY == 0.0 ||
+        Opt -> Config.OptimizationAlgorithm != 1) {
+        Opt -> LatticeVol = ComputeOwnedObjVol(
+            MS, OPT_ELEMENT_OWNER_LATTICE) * ScaleVol;
+        Opt -> PassiveSkinVol = ComputeOwnedObjVol(
+            MS, OPT_ELEMENT_OWNER_PASSIVE_SKIN) * ScaleVol;
+    }
     if (Mode == 0) {
         IritMiscMatGenMatUnifScale(Opt -> Config.Scale, Mat);
         Scaled = IritGeomTransformObject(MS, Mat);

@@ -4,10 +4,55 @@
 
 Implement sensitivity-based minimum-compliance lattice thickness optimization in the current local `test.c` workflow, using **ANSYS Workbench, not CalculiX**, with a fixed baseline volume constraint. Use semi-analytical differentiation of local element energy at frozen nodal displacements. Preserve the existing SED-based algorithm as a selectable baseline. Work against the latest local source tree, not an older uploaded snapshot.
 
+## Before the first MMA run
+
+1. From the IRIT `test` checkout, open an x64 Native Tools Command Prompt
+   for Visual Studio 2022 and run `build-ansys-mma.cmd`. It builds
+   `.build\mma-release\test64.exe` and places `nlopt.dll` beside it. Use
+   the same x64 NLopt release for its header, import library, and DLL.
+   The workflow was tested with NLopt 2.11.0.
+   The script uses the existing IRIT x64 Release libraries under
+   `..\windowsVC2022\lib64` and the corresponding third-party libraries.
+   Use `IRIT_MMA_IRIT_DIR`, `IRIT_MMA_NLOPT_DIR`, or
+   `IRIT_MMA_THIRD_PARTY_DIR` when those installations are elsewhere.
+2. Copy [the benchmark config](ansys-cantilever.opt_config.txt), set the run
+   and working directories for the ANSYS machine, and copy `Beam1.itd` into
+   `work_dir`. Keep the project and journal separate from the exported
+   iteration files. Set `ansys_exe`, `ansys_project`, and `ansys_journal`
+   to the Workbench batch executable, project, and journal on that machine.
+3. Keep `simulation_type = 1` and `optimization_algorithm = 1`. The example
+   uses the 30 × 75 × 300 mm aluminum beam, an unskinned type-0 FFD lattice,
+   2 × 5 × 20 tiles, `mesh_sample = 4`, and a uniform seed of `0.1738`.
+   Clamp W-min. Import the frozen −1,000 N global Y nodal load from W-max.
+   The selected area spans the middle 20% of the tip in V.
+4. Confirm that Workbench imports the IRIT C3D8 mesh with unchanged
+   connectivity and uses linear elasticity and small displacements. The
+   implemented local model covers nonlayered, displacement-formulation
+   SOLID185 with the B-bar option (`KEYOPT(2)=0`, `KEYOPT(3)=0`, and
+   `KEYOPT(6)=0`). Verify the actual settings in the solver input and save
+   `ds.dat` and the solver output for the first run. Avoid remeshing or
+   additional applied loads. [ANSYS SOLID185 theory](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/ans_thry/thy_el185.html)
+5. Set the journal to solve the INP for the current iteration and write
+   the four CSVs below before the batch command exits. Verify original IRIT
+   IDs, SI units, and integrated element energy. If the journal reads mm,
+   N·mm, and mm³, convert those values to m, J, and m³ before exporting.
+   Then run
+   `.build\mma-release\test64.exe "path\to\opt_config.txt"`.
+
+Algorithm 1 automatically checks element energies and volumes against ANSYS.
+It compares six local sensitivities with full ANSYS finite differences on
+the baseline and again on the first feasible heterogeneous trial. The
+checks consume 24 solves in addition to the design solves and count against
+the 50-solve cap. The accepted designs use 99.5–100% of the measured baseline
+volume. `MMAHistory.csv`, the gradient tables, and `MMABest.csv` identify
+validation solves, rejected trials, and the best solved design. A validation
+failure ends the run with the last accepted solved design restored to
+`work_dir`.
+
 ## Fixed-force ANSYS result contract
 
 The branch adds an opt-in fixed-force ANSYS path for the unskinned Beam1
-benchmark. Start with [the SED validation configuration](ansys-cantilever.opt_config.txt).
+benchmark. Set `optimization_algorithm = 0` for an SED comparison.
 The first INP selects the central tip band across global Y, uses baseline face
 areas to distribute the force, and freezes the resulting `*CLOAD` entries by
 node ID. The configured `fem_pressure_face` still identifies the candidate tip
@@ -17,8 +62,10 @@ first load step of a linear-static analysis with homogeneous supports.
 Place the files below in `work_dir` beside `optimized_geo.inp` after each
 successful solve. The optimizer then archives the validated files under
 `Run_<iteration>`. Write CSVs with decimal points and original IRIT IDs in any
-row order. If Mechanical renumbers the mesh, remap solver IDs back to the INP
-IDs in the export and provide the mapping for the baseline audit.
+row order. Use enough significant digits to preserve the energy and volume
+checks, preferably at least 12. If Mechanical renumbers the mesh, remap
+solver IDs back to the INP IDs in the export and provide the mapping for the
+baseline audit.
 
 | File | Header | Contents |
 | --- | --- | --- |
@@ -49,8 +96,9 @@ and settings.
 
 - [x] Add the fixed-load INP path, strict CSV readers, compliance and volume summaries, and archive handling for the SED validation lane.
 - [x] Check successive IRIT INP node IDs, element IDs, and connectivity before reusing the frozen load vector.
+- [x] Implement algorithm 1 with shared thicknesses, local C3D8 sensitivities, automatic finite-difference checks, and a fixed baseline volume band.
 - [ ] Verify the live Workbench load import and run the existing SED algorithm with real result exports.
-- [ ] Inspect the solved element formulation, then validate the local energy evaluator and gradients before enabling the new MMA mode.
+- [ ] Run the new algorithm 1 qualification on the live Workbench model and review its sensitivity comparisons.
 
 ### Instructions for Codex
 
@@ -95,7 +143,7 @@ Relevant existing functions may include `ReadSimulationData()`, `ReadINP()`, `In
 - [ ] Compare calculated mass against ANSYS and verify `C ≈ 2*sum_e Energy_e` for the linear-elastic fixed-force benchmark with zero prescribed displacements. Use clamp reactions as an optional baseline equilibrium diagnostic.
 - [ ] Archive new result files per iteration.
 
-**Gate:** stages 1–3 must work with the existing SED update before changing the optimization algorithm.
+**Gate:** the result checks used by the SED baseline also run in algorithm 1 before sensitivity qualification begins.
 
 ## 4. Geometry-to-FEM mapping
 
@@ -210,7 +258,7 @@ g_lower(t) = 0.995 - V_model(t)/V_0
 
 | Parameter | Initial value |
 |---|---:|
-| Initial thickness | 0.1372 |
+| Initial thickness | 0.1738 |
 | Minimum thickness | 0.04 |
 | Maximum thickness | 0.22 |
 | Relative sensitivity perturbation | 0.001 (0.1%) |
@@ -265,6 +313,6 @@ RunWorkflow()
 - [ ] Release x64 build and regression results, including geometry-only mode.
 - [ ] Benchmark history and best feasible design; list remaining limitations and actual uncompleted tasks.
 
-## Known limitations at handoff
+## Original planning limitations
 
 The project-uploaded `test.c` snapshot is older than the user's current local code and may not contain the latest FFD, multibody and MMA changes. Current ANSYS journal/export scripts were not available for inspection. Function names and structures above are proposed integration points, not verified current interfaces. No source code was modified or compiled in preparing this checklist. The actual ANSYS element formulation, ID mapping, load definition and gradient accuracy are the principal technical risks. The choice of Markdown and additional explicit validation gates is intended to make this handoff directly usable by Codex.

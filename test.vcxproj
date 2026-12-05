@@ -29,6 +29,9 @@
   <ItemGroup>
     <ClCompile Include="..\..\test\test.c" />
     <None Include="..\..\test\ansys_results.c" />
+    <None Include="..\..\test\ansys_hex8.c" />
+    <None Include="..\..\test\ansys_mma.c" />
+    <None Include="..\..\test\ansys_mma_mesh.c" />
     <None Include="..\..\test\legacy_fea.c" />
     <ClInclude Include="..\..\test\legacy_fea.h" />
   </ItemGroup>

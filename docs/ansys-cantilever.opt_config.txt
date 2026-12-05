@@ -1,4 +1,4 @@
-# Beam1 fixed-force ANSYS validation with the existing SED update.
+# Beam1 fixed-force ANSYS benchmark with automatic MMA validation.
 # Copy Beam1.itd from DefMaps into work_dir. Point ANSYS paths at the
 # Workbench project and journal that implement the result contract.
 root_folder = C:\irit\Asaf\RUN\MMA_Cantilever
@@ -31,11 +31,12 @@ density = 2700
 youngs_modulus = 70000000000
 poisson_ratio = 0.33
 
-optimization_algorithm = 0
-max_iterations = 2
+# Use 0 or 3 for a separate SED comparison.
+optimization_algorithm = 1
+max_iterations = 50
 convergence_iterations = 3
 thickness_change_tolerance = 0.001
-initial_thickness = 0.1372
+initial_thickness = 0.1738
 minimum_thickness = 0.04
 target_volume_fraction = 0
 target_volume_fraction_tol = 0.1

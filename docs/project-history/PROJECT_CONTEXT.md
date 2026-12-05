@@ -1,6 +1,6 @@
 # Project Context
 
-Last reviewed: 2026-11-27
+Last reviewed: 2026-12-04
 
 ## Purpose
 
@@ -22,6 +22,9 @@ thicknesses over repeated iterations.
   backend and the temporary configuration-driven ANSYS INP additions.
 - `ansys_results.c`: private solver result readers for the fixed-force ANSYS
   CSV bundle, the legacy SED and volume tables, and the design summary CSV.
+- `ansys_mma.c`, `ansys_mma_mesh.c`, and `ansys_hex8.c`: fixed-force
+  algorithm 1 workflow, local IRIT geometry derivatives, and the elastic
+  C3D8 energy and volume evaluator.
 - `opt_config.txt`: editable run, material, optimization, and path settings.
 
 The `t1` directory contains older comparison copies. It is not a substitute
@@ -70,9 +73,11 @@ zero-based macro-body index and one of six parametric faces; support DOFs are
 fixed-translation flags in X/Y/Z order.
 
 The opt-in ANSYS cantilever mode uses fixed global Y nodal loads from the
-centered W-max tip band and consumes a solved CSV bundle. It uses that bundle
-with the existing SED update for validation. The ordinary pressure workflow
-retains its existing format. See the [ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md).
+centered W-max tip band and consumes a solved CSV bundle. Algorithm 1
+qualifies local geometry sensitivities against Workbench solves before
+accepting thickness updates. The SED modes can use the same benchmark.
+The ordinary pressure workflow retains its existing result format. See
+the [ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md).
 
 ## Terminology
 
