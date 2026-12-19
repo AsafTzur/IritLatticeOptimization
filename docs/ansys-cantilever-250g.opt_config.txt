@@ -1,0 +1,94 @@
+# Historical 250 g Beam1 calibration for the zero-center-shape geometry.
+# Recalibrate initial_thickness for the current type-0 geometry before use.
+# Original 2 x 5 x 24 grid, material and 1000 N load retained.
+# Measured starting mesh mass: 0.250000 kg.
+# MMA accepted-design mass band: approximately 248.75-250 g.
+# MMA uses 5% initial relative moves; rejected trials halve the moves.
+# max_iterations counts ALL solves, including 24 validation probes.
+# sed_value/safety_factor_sed do not control algorithm 1.
+# Load this configuration explicitly with your NLopt-enabled executable.
+
+# -------------------------------------------------------------
+# GEOMETRY
+# -------------------------------------------------------------
+macro_shape_file = beam1.itd
+scale = 0.015
+# Lattice Type = Tile type, 0 = 3Dcross, 1=Smooth 3DCross, 2=DiagonalTile
+lattice_type = 0
+# Exterior skin thicknesses for lattice type 0, ordered as:
+# [U-min, U-max, V-min, V-max, W-min, W-max]. Zero disables that face.
+skin_face_thickness = [0, 0, 0, 0, 0, 0]
+# Enter one value per body in ITD order on each axis. Separate bodies with commas.
+# A bracketed list gives one positive tile count per knot span on that axis.
+# For example, lattice_count_u = [1,2,3,1], 5 gives body 1 seven tiles
+# across four U spans and uses the existing scalar setting for body 2.
+# Tile totals must match across bodies on both non-stack axes.
+# Set body_stack_axis = u, v, or w when the totals alone do not identify it.
+
+lattice_count_u = 2
+lattice_count_v = 5
+lattice_count_w = 24
+
+initial_thickness = 0.125572768378
+thickness_change_tolerance = 0.0005
+
+# Use true for fast control-point FFD or false for exact local composition.
+# Exact local tiling on a segmented body distributes scalar counts across
+# knot spans, with at least one tile per span.
+use_microstructure_ffd = true
+
+# -------------------------------------------------------------
+# RUN DEFINITIONS
+# -------------------------------------------------------------
+# 1 = ANSYS, 2 = CalculiX
+simulation_type = 1
+max_iterations = 50
+convergence_iterations = 3
+
+# -------------------------------------------------------------
+# FEM definitions. Body indices are zero based; faces are
+# u_min, u_max, v_min, v_max, w_min, or w_max.
+# -------------------------------------------------------------
+fem_support_body = 0
+fem_support_face = w_min
+# Fixed translational DOFs [X, Y, Z], where 1=fixed and 0=free.
+fem_support_dofs = [1, 1, 1]
+fem_pressure_body = 0
+fem_pressure_face = w_max
+fem_pressure_pa = 0
+# Optional ANSYS linear cantilever validation. Zero keeps pressure loading.
+# A nonzero value replaces pressure with a fixed force in global Y and reads
+# the SI result CSVs listed in docs/IRIT_MMA_ANSYS_TODO.md.
+ansys_fixed_force_y_n = 1000
+ansys_tip_v_fraction = 0.2
+mesh_sample = 4
+
+density = 2700
+youngs_modulus = 70e9
+poisson_ratio = 0.333
+
+# -------------------------------------------------------------
+# OPTIMIZATION / MODEL CONFIGURATION
+# -------------------------------------------------------------
+
+# 0 skips initial target-volume fitting and starts from initial_thickness.
+# A value in (0, 1] enables fitting to that volume fraction.
+target_volume_fraction = 0
+target_volume_fraction_tol = 0.1
+optimization_algorithm = 1
+
+sed_value = 900
+minimum_thickness = 0.04
+safety_factor_sed = 1.1
+remove_thin_tiles = false
+
+# -------------------------------------------------------------
+# ROOT DIRECTORY
+# -------------------------------------------------------------
+# Defaults are derived below this folder:
+#   TEMP_SET\<macro_shape_file>, optimized_geo.inp, generated data and output files
+#   ANSYS_SET\WB2.wbpj and ANSYS_SET\RunWB.wbjn
+root_folder = C:\IRIT\ASAF\RUN
+
+# Optional override when ANSYS is installed elsewhere:
+ansys_exe = C:\Program Files\ANSYS Inc\v251\Framework\bin\Win64\RunWB2.exe

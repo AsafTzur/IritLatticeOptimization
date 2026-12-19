@@ -598,6 +598,16 @@ static int ConfigHandleEntry(const char *Key, const char *Value, void *Context)
         return ConfigIsBlank(Value) || ConfigParseReal(Value, &Config->TargetVolumeFractionTol);
     if (strcmp(Key, "optimization_algorithm") == 0)
         return ConfigIsBlank(Value) || ConfigParseInt(Value, &Config->OptimizationAlgorithm);
+    if (strcmp(Key, "mma_objective") == 0) {
+        if (strcmp(Value, "maximize_compliance") == 0)
+            Config->MmaMaximizeCompliance = TRUE;
+        else if (strcmp(Value, "minimize_compliance") == 0)
+            Config->MmaMaximizeCompliance = FALSE;
+        else
+            return FALSE;
+        return TRUE;
+    }
+    CONFIG_REAL("mma_volume_tolerance", MmaVolumeTolerance);
     if (strcmp(Key, "root_folder") == 0 || strcmp(Key, "base_folder") == 0) {
         snprintf(Config->BaseFolder, sizeof(Config->BaseFolder), "%s", Value); return TRUE;
     }
@@ -717,6 +727,13 @@ int OptimizationConfigValidate(const OptConfigStruct *Config)
         return FALSE;
     if (!isfinite(Config->AnsysFixedForceY))
         return FALSE;
+    if (!isfinite(Config->MmaVolumeTolerance) || Config->MmaVolumeTolerance < 0.0 ||
+        Config->MmaVolumeTolerance >= 1.0 ||
+        ((Config->MmaMaximizeCompliance || Config->MmaVolumeTolerance > 0.0) &&
+         (Config->AnsysFixedForceY == 0.0 || Config->OptimizationAlgorithm != 1))) {
+        fprintf(stderr, "MMA objective and volume tolerance require fixed-force algorithm 1 and a tolerance in [0,1).\n");
+        return FALSE;
+    }
     if (Config->AnsysFixedForceY != 0.0 &&
         (Config->SimulationType != 1 || HasSkin ||
          Config->LatticeCountListLengths[0] != 1 ||

@@ -1,5 +1,50 @@
 # Design Decisions
 
+## D-025 — Select the fixed-force MMA objective in the configuration
+
+Date 2026-12-13, reconstructed from the source and completed run.
+`mma_objective` selects compliance minimization or maximization. The
+optimizer applies the same direction to the local model, predicted
+improvement, solved-trial acceptance, and convergence. Minimization is the
+default. `mma_volume_tolerance` sets the allowed shortfall from the solved
+baseline volume, with the baseline volume as the upper bound.
+
+The December 13 benchmark used an experimental MAPDL script to solve the
+exported model and write the shared ANSYS result bundle. On December 14 the
+user requested a native route from `test.c`, and the Python adapter was
+removed from the active workflow. The Workbench batch command supplies the
+FE results. See the [benchmark record](THESIS_NOTES.md#fixed-mass-mma-compliance-maximization).
+
+## D-024 — Keep algorithm 3 SED in Pa for fixed-force ANSYS
+
+Date 2026-12-12. Keep the existing SED ratio and set its target in the same
+units as the fixed-force result importer. The importer divides integrated
+strain energy in joules by element volume in cubic metres. Log the effective
+target and archive the arm values in `SubtileSED.csv`, with solved and next
+thicknesses. The report records the inputs to the ratio update and keeps the
+raw Mechanical exports available for inspection.
+
+The 132,000 Pa effective target is a Beam1 calibration for a lighter, more
+compliant first update. A prescribed final mass or compliance would need a
+separate acceptance condition. See the [run evidence](THESIS_NOTES.md#fixed-force-sed-target-calibration).
+
+## D-023 — Normalize Mechanical directional deformation on import
+
+Date 2026-12-05. The fixed-force ANSYS importer accepts either the current
+SI displacement CSV or all three current Mechanical directional text
+exports. It matches every component to the original INP node ID and takes
+the scale from the unit in each header. A missing unit leaves the physical
+scale ambiguous and causes a validation failure. The importer writes the
+existing SI CSV after all components validate. This keeps one displacement
+format for archived and restored MMA designs while preserving compatibility
+with journals that export the combined CSV directly.
+
+Update, 2026-12-12. Use these normalized nodal vectors for fixed-force
+`MaxDeflectionMm`. Take the largest vector magnitude and convert metres to
+millimetres. The Workbench design-parameter summary supplies reported mass.
+The nodal vectors supply deformation because the current Workbench summary
+can report zero while the solved nodes have nonzero displacement.
+
 ## D-022 — Qualify ANSYS MMA on the solved cantilever
 
 Algorithm 1 builds grouped thickness updates using a local B-bar energy
@@ -16,6 +61,12 @@ from a uniform thickness then caused a finite volume jump. For the fixed-
 force benchmark, zero center shape makes the two formulas agree at equal
 radii and gives the SED and MMA comparisons the same geometry definition.
 Measured volume is constrained to 99.5–100% of the new uniform baseline.
+
+Update, 2026-12-19, reconstructed from the working-tree diff. The active
+type-0 path now uses the standard 0.4 center shape for fixed-force models.
+The earlier zero-center-shape qualification applies to that historical
+geometry. The current geometry needs its own mass calibration and completed
+gradient checks.
 
 ## D-021 — Validate fixed-force ANSYS results before using MMA
 
@@ -153,6 +204,12 @@ to `false` for portability.
 Reason: geometry generation and optimization algorithms 0, 2, and 3 do not
 depend on NLopt and should remain buildable without its headers and library.
 Algorithm 1 remains available in explicitly NLopt-enabled builds.
+
+Update 2026-12-14. The active Visual Studio 2022 x64 test project enables
+NLopt automatically when it finds the matching header, import library,
+and DLL. It accepts an explicit `UseNLopt=false` override for builds that
+do not use the library. The build copies the selected DLL beside the
+executable, which calls NLopt directly.
 
 ## D-012 — Keep IritOptRun independent of the text parser
 

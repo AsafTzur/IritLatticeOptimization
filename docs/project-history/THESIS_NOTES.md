@@ -12,6 +12,19 @@ lattice resolution while maintaining global tile indices for combined analysis.
 
 ## Mesh-to-design result transfer
 
+For fixed-force ANSYS, signed global displacements are joined by the INP
+node IDs before calculating force work or evaluating local element energy.
+The Mechanical directional tables declare length units in their headers.
+The import converts millimetres to metres before either calculation and
+archives the normalized vectors for repeatable MMA state restoration.
+See [D-023](DECISIONS.md#d-023--normalize-mechanical-directional-deformation-on-import).
+
+Maximum total deformation for the fixed-force benchmark is the largest nodal
+vector magnitude, expressed in millimetres. The archived `20261212_204243`
+baseline measured 5.88025939776 mm across 75,808 nodes. The final archived
+iteration measured 0.595532932361 mm. Both are recovered from solved nodal
+results. Workbench's maximum-deformation parameter recorded zero for that run.
+
 Generated geometry is tagged with global tile and subtile identifiers. During
 export, an ordered ownership table is constructed. After analysis, element
 results are assigned back through this table and aggregated into the persistent
@@ -213,8 +226,86 @@ The full Beam1 workflow test used a synthetic one-mode solver backed by the
 local element evaluator. It retained the INP loads across all 26 accepted
 designs, used 50 solves including 24 probes, and saved a final mass ratio
 of 0.99547. The normalized compliance of 0.62915 measures the synthetic
-model. The live ANSYS element and sensitivity check is still needed for
-benchmark evidence. [Run summary](../cantilever-mma-plan.html#verification)
+model. The [later MAPDL run](#fixed-mass-mma-compliance-maximization)
+provides element and sensitivity checks for the opposite objective
+direction. [Synthetic run summary](../cantilever-mma-plan.html#verification)
+
+## Fixed-mass MMA compliance maximization
+
+The ANSYS MAPDL 2025 R1 run `20261213_001124` used the unskinned
+2 × 5 × 24 Beam1 lattice, 1,000 N in global Y, initial thickness 0.1,
+minimum thickness 0.04, and a 0.0005 volume tolerance. The batch model
+used static SOLID185 with KEYOPT(2)=0 and large deflection disabled.
+
+All 12 finite-difference comparisons passed across the uniform and first
+heterogeneous designs. The optimizer accepted the baseline and 25 updates
+with increasing compliance and finished at the 50-solve limit. Compliance
+rose from 5.62975 J to 56.46533 J. Mass moved from 164.39306 g to 164.38386 g
+and the best volume was 99.9944% of baseline. Maximum displacement rose
+from 5.63070 mm to 56.47663 mm in the linear model. The run establishes
+workflow performance at this budget. Convergence, large-deflection
+response, and a repeat using Workbench remain unverified.
+[Summary](../../.build/mma-cantilever/beam-z5gtu0tf/20261213_001124/Summary.csv)
+· [MMA history](../../.build/mma-cantilever/beam-z5gtu0tf/20261213_001124/MMAHistory.csv)
+
+### Workbench baseline formulation check
+
+Workbench run `20261214_210630` solved and imported the Beam1 baseline.
+The solver log shows automatic element selection reset SOLID185 to
+`KEYOPT(2)=3` (simplified enhanced strain). The local C B-bar evaluator
+represents `KEYOPT(2)=0`. In an offline replay, the production element
+check returned a normalized sum of absolute element strain-energy errors
+of 6.693%, exceeding its 1% threshold, while the normalized volume error
+was 0.000712%. The archived MAPDL baseline with `KEYOPT(2)=0` passed the
+same replay check. Workbench qualification stopped before the first
+gradient probe. No new structural solve was run for this comparison.
+
+The next solved Workbench baseline, `20261214_212722`, used B-bar and
+measured 5.629749 J from the five-digit displacement export. The local
+element check still rejected it because the largest checked element
+energy error exceeded 95%. Re-exporting the same saved Workbench
+solution at ten significant digits reduced that error to 0.362%.
+The normalized sum of absolute element-energy errors fell from
+0.5921% to 0.002119%. The resulting directional files passed the
+production importer and the element check. The native replay computed all
+898 local MMA gradients. Full Workbench finite differences still need a
+new run. This demonstrates the much greater sensitivity of local strain
+energy to displacement export rounding than of global force work.
+
+## Fixed-force SED target calibration
+
+On the 2 × 5 × 24 Beam1 lattice at 1,000 N, the first solved design in
+`20261212_204243` had a median design-arm SED of 29.07 kPa. With an effective
+target of 2.2 kPa, 1,312 of 1,440 design arms were above target. Between the
+first and eleventh logged Workbench solutions, mass increased from 164.39 to
+435.92 g and compliance fell from 5.87930 to 0.59331 J. The raw `SED.txt`
+contained only a header. The computed arm SED came from summed element strain
+energy divided by summed element volume.
+
+Replaying that baseline with a 132 kPa target generated a 107.29 g first
+candidate by C3D8 volume integration at the configured density. Two ANSYS
+MAPDL 2025 R1 batch solves using the INP nodes, elements, clamp and fixed loads
+measured 5.62975 J for the baseline and 8.80978 J for the candidate. These
+values compare the two designs in the same batch model. The archived Workbench
+baseline measured 5.87930 J. The final Workbench mass and compliance after
+repeated updates remain unmeasured for the new target.
+
+In Workbench run `20261219_203508`, algorithm 3 used an effective SED target
+of 165 kPa. The 32 fixed nodal Y loads totalled +1,000 N. Recomputing
+`Fᵀu` from the archived INPs and nodal vectors matched all five summary
+rows. Twice the integrated strain energy agreed within 0.000025% in every
+row. Compliance rose from 5.62975 J at 164.39 g to 9.97029 J at 101.06 g on
+the first update, then moved to 7.39333, 9.67640, and 7.63527 J as thicknesses
+changed. The archive ends during simulation execution at iteration 6.
+
+### Current cross-tile geometry
+
+The later Workbench MMA archive `20261219_215626` contains a uniform
+thickness-0.1 baseline at 238.082 g and 3.15518 J. Its only completed probe
+was the negative perturbation for variable 188, archived at 237.751 g and
+3.17551 J. The pair and the gradient check are incomplete. The current
+source uses the standard 0.4 center shape. Earlier calibration and gradient
+results used the zero-center-shape benchmark in [D-022](DECISIONS.md#d-022--qualify-ansys-mma-on-the-solved-cantilever).
 
 ## Evidence still needed
 
@@ -223,7 +314,9 @@ benchmark evidence. [Run summary](../cantilever-mma-plan.html#verification)
   Clamp reaction balance can help diagnose the first Workbench model. The
   force-work check uses the load vector prescribed by the optimizer.
   Synthetic files exercised the import on two IRIT meshes after an SED update.
-  Live ANSYS element-formulation and sensitivity checks remain pending.
+  The MAPDL run above provides those checks for its fixed-force model.
+  Force work and twice integrated strain energy also agree in the December
+  19 SED archive. Clamp reaction balance remains unverified there.
 
 - Reproducible build command and compiler/linker configuration.
 - Baseline single-body and multi-body input datasets.

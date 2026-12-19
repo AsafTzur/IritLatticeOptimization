@@ -6,11 +6,25 @@ Implement sensitivity-based minimum-compliance lattice thickness optimization in
 
 ## Before the first MMA run
 
-1. From the IRIT `test` checkout, open an x64 Native Tools Command Prompt
-   for Visual Studio 2022 and run `build-ansys-mma.cmd`. It builds
-   `.build\mma-release\test64.exe` and places `nlopt.dll` beside it. Use
-   the same x64 NLopt release for its header, import library, and DLL.
-   The workflow was tested with NLopt 2.11.0.
+1. Build the `test` project in the Visual Studio 2022 IRIT solution as
+   Debug x64 or Release x64. Its `test-nlopt.targets` import discovers
+   NLopt 2.11.0 under `.build\dependencies` and places `nlopt.dll` beside
+   `testD64.exe` or `test64.exe`. An existing NLopt installation can be
+   selected with `IRIT_MMA_NLOPT_DIR`. Use the same x64 NLopt release for
+   its header, import library, and DLL. The C optimizer calls NLopt directly
+   and invokes Workbench for structural solves.
+
+   The Visual Studio project file lives in the parent IRIT tree. If its
+   `windowsVC2022/test/test.vcxproj` lacks the import, add this line before
+   the `Microsoft.Cpp.targets` import.
+
+   ```xml
+   <Import Project="..\..\test\test-nlopt.targets" />
+   ```
+
+   For a command-line build, run `build-ansys-mma.cmd` from the Visual
+   Studio 2022 x64 Native Tools Command Prompt. It builds
+   `.build\mma-release\test64.exe` and deploys the DLL alongside it.
    The script uses the existing IRIT x64 Release libraries under
    `..\windowsVC2022\lib64` and the corresponding third-party libraries.
    Use `IRIT_MMA_IRIT_DIR`, `IRIT_MMA_NLOPT_DIR`, or
@@ -20,7 +34,8 @@ Implement sensitivity-based minimum-compliance lattice thickness optimization in
    `work_dir`. Keep the project and journal separate from the exported
    iteration files. Set `ansys_exe`, `ansys_project`, and `ansys_journal`
    to the Workbench batch executable, project, and journal on that machine.
-3. Keep `simulation_type = 1` and `optimization_algorithm = 1`. The example
+3. Keep `simulation_type = 1`, `optimization_algorithm = 1`, and
+   `use_microstructure_ffd = true`. The example
    uses the 30 × 75 × 300 mm aluminum beam, an unskinned type-0 FFD lattice,
    2 × 5 × 20 tiles, `mesh_sample = 4`, and a uniform seed of `0.1738`.
    Clamp W-min. Import the frozen −1,000 N global Y nodal load from W-max.
@@ -32,20 +47,39 @@ Implement sensitivity-based minimum-compliance lattice thickness optimization in
    `KEYOPT(6)=0`). Verify the actual settings in the solver input and save
    `ds.dat` and the solver output for the first run. Avoid remeshing or
    additional applied loads. [ANSYS SOLID185 theory](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/ans_thry/thy_el185.html)
-5. Set the journal to solve the INP for the current iteration and write
-   the four CSVs below before the batch command exits. Verify original IRIT
-   IDs, SI units, and integrated element energy. If the journal reads mm,
-   N·mm, and mm³, convert those values to m, J, and m³ before exporting.
-   Then run
-   `.build\mma-release\test64.exe "path\to\opt_config.txt"`.
+5. Set the journal to solve the INP for the current iteration and write the
+   results below before the batch command exits. Verify original IRIT IDs,
+   global displacement components, and integrated element energy. Convert
+   N·mm to J and mm³ to m³ for the element CSVs. The optimizer converts
+   millimetres from Mechanical's directional deformation text exports.
+   The Beam1 Workbench project uses a native Solution Commands (APDL)
+   object to write `Displacements.csv` in metres at high precision.
+   If using directional text exports instead, set Workbench's Number of
+   Significant Digits to 10 under Tools → Options → Appearance. Five-digit
+   displacement exports failed the local element energy check on Beam1. Then run
+   `.build\mma-release\test64.exe "path\to\opt_config.txt"`. Pass the same
+   absolute config path when comparing Debug and Release. With no argument
+   the executable opens `opt_config.txt` from its working directory.
+
+Set `mma_objective = minimize_compliance` for a stiffer design at roughly
+constant mass, or `maximize_compliance` for a more flexible design under the
+same loads. The default `mma_volume_tolerance = 0.005` allows accepted
+designs from 99.5% to 100% of baseline volume. Set the uniform starting
+thickness for the current geometry to obtain the desired baseline mass.
 
 Algorithm 1 automatically checks element energies and volumes against ANSYS.
-It compares six local sensitivities with full ANSYS finite differences on
-the baseline and again on the first feasible heterogeneous trial. The
-checks consume 24 solves in addition to the design solves and count against
-the 50-solve cap. The accepted designs use 99.5–100% of the measured baseline
-volume. `MMAHistory.csv`, the gradient tables, and `MMABest.csv` identify
-validation solves, rejected trials, and the best solved design. A validation
+The first solve establishes the uniform baseline. The next 12 solves check
+six gradients in pairs. The first design trial can be solved at solve 14.
+Before accepting the first feasible heterogeneous trial, the workflow uses
+another 12 solves to check its gradients. A first trial that passes all
+checks can therefore become the first accepted update at solve 26.
+The console reports the check number and phase. The checks count against
+the 50-solve cap. The `Run_N` folders contain all structural solves,
+including the small gradient probes. `MMABest.csv` is available from the
+baseline onward. Its `Run` field identifies the archived accepted design
+to open. `MMAHistory.csv` identifies validation solves, rejected trials,
+and accepted updates. The accepted designs use the configured baseline
+volume band. A validation
 failure ends the run with the last accepted solved design restored to
 `work_dir`.
 
@@ -70,11 +104,26 @@ baseline audit.
 | File | Header | Contents |
 | --- | --- | --- |
 | `Displacements.csv` | `NodeID,Ux,Uy,Uz` | One row per node. Use global components in m. |
-| `StrainEnergy.csv` | `ElementID,StrainEnergy` | One row per solid element. Use integrated elastic strain energy in J. |
-| `Volume.csv` | `ElementID,Volume` | One row per solid element. Use undeformed volume in m³. |
-| `DesignParameters.csv` | `Name,P1,P2` | Existing summary. `P1` is maximum displacement in mm and `P2` is total mass in kg. |
+| `Strain Energy.txt` | `Element Number` and `Strain Energy (mJ)` | Tab-separated integrated elastic strain energy per element. |
+| `Volume.txt` | `Element Number` and `Volume (mm³)` | Tab-separated undeformed volume per element. |
+| `DesignParameters.csv` | `Name,P1,P2` | Existing summary with total mass in kg. The reader identifies the mass column by the Workbench description when present. |
 
-Generate the four files anew from the same final converged result set and
+Mechanical can supply displacements as `X_Deformation.txt`,
+`Y_Deformation.txt`, and `Z_Deformation.txt`. Export signed directional
+results in global X, Y, and Z, with one row for every INP node in each file.
+Use the tab-separated `Node Number` and `Directional Deformation (mm)` or
+`Directional Deformation (m)` headers. The optimizer uses a current
+`Displacements.csv` when it is present. Otherwise it validates all three
+text files, joins the rows by node ID, converts each component to metres
+according to its header, and writes `Displacements.csv` for the run archive
+and MMA restoration.
+
+`Summary.csv` reports `MaxDeflectionMm` as the largest magnitude of the
+three-component displacement vector at a node, converted to millimetres.
+The fixed-force path uses this result when the Workbench parameter is zero
+or blank as well.
+
+Generate the inputs anew from the same final converged result set and
 finish exporting before the Workbench batch command exits. The executable
 records the solve start internally and rejects output files that predate it.
 Keep the existing stress and deformation exports for the reference comparison.
@@ -84,13 +133,24 @@ output or an equivalent record of the solid types, element connectivity,
 actual KEYOPT values, result set, and units. The C3D8 INP alone cannot identify
 the formulation Workbench actually solved. [ANSYS SOLID185 element reference](https://ansyshelp.ansys.com/public/Views/Secured/corp/v261/en/ans_elem/Hlp_E_SOLID185.html)
 
-The C path uses the same nodal forces it wrote to the INP. It checks `F·u`
+The C path computes `ComplianceJ` as `F·u` from the loads in the INP and
+their corresponding signed nodal displacements. This is the standard
+linear-static compliance `uᵀKu` because `Ku = F`. The importer checks it
 against twice the integrated elastic strain energy and `ρV` against reported
 mass. The initial tolerance is 0.1% for each comparison. During baseline
 commissioning, inspect the imported load in Workbench and use the clamp
 reaction as an optional equilibrium check. The fixed-force SED path uses Pa
 for `sed_value`. The legacy pressure path retains its prior result format
 and settings.
+
+`Run_N/opt_config.txt`, when present, is a copy of the work-directory file.
+The executable can read its input config from a separate path. Retain that
+file and the launch command when a run needs to be reproduced.
+
+The standalone [MAPDL benchmark adapter](../run-cantilever-mapdl.py) emits
+the same result bundle from a fixed-force INP for offline comparisons. Run
+it from the intended output directory with the MAPDL executable, INP path,
+and design-parameter CSV path as its three arguments.
 
 ## Implementation status
 
@@ -109,9 +169,9 @@ and settings.
 
 ## 1. ANSYS result extraction
 
-- [ ] Export all three directional displacement components for every FEM node: `Displacements.csv` (`NodeID,Ux,Uy,Uz`).
-- [ ] Export integrated elastic strain energy per element: `StrainEnergy.csv` (`ElementID,StrainEnergy`). Do not substitute nodally averaged SED.
-- [ ] Export undeformed element volume: `Volume.csv` (`ElementID,Volume`).
+- [ ] Export all three directional displacement components for every FEM node through `Displacements.csv` or the three Mechanical text files above.
+- [ ] Export integrated elastic strain energy per element in `Strain Energy.txt`.
+- [ ] Export undeformed volume per element in `Volume.txt`.
 - [ ] Retain existing equivalent stress, maximum deformation and total mass outputs.
 - [x] Reuse the prescribed nodal force vectors written to the INP.
 - [ ] Confirm Workbench applies the prescribed nodal loads during baseline commissioning.

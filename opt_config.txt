@@ -73,6 +73,8 @@ target_volume_fraction = 0
 target_volume_fraction_tol = 0.1
 optimization_algorithm = 3
 
+# Algorithm 3 grows arms above sed_value * safety_factor_sed and thins arms
+# below it. With fixed-force ANSYS, sed_value is in Pa (1 MPa = 1000000 Pa).
 sed_value = 0.003
 minimum_thickness = 0.001
 safety_factor_sed = 1.1

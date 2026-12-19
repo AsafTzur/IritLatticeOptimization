@@ -48,6 +48,8 @@ typedef struct OptConfigStruct {
     CagdRType TargetVolumeFraction;
     CagdRType TargetVolumeFractionTol;
     int OptimizationAlgorithm;
+    int MmaMaximizeCompliance;        /* Fixed-force ANSYS algorithm 1. */
+    CagdRType MmaVolumeTolerance;     /* Fraction below baseline, 0 = 0.005. */
     CagdBType GeometryOnly;
 
     char BaseFolder[IRIT_OPT_MAX_PATH];

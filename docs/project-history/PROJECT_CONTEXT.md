@@ -21,7 +21,8 @@ thicknesses over repeated iterations.
 - `legacy_fea.c/.h`: removable compatibility module containing the CalculiX
   backend and the temporary configuration-driven ANSYS INP additions.
 - `ansys_results.c`: private solver result readers for the fixed-force ANSYS
-  CSV bundle, the legacy SED and volume tables, and the design summary CSV.
+  CSV bundle, Mechanical directional deformation text exports, the legacy
+  SED and volume tables, and the design summary CSV.
 - `ansys_mma.c`, `ansys_mma_mesh.c`, and `ansys_hex8.c`: fixed-force
   algorithm 1 workflow, local IRIT geometry derivatives, and the elastic
   C3D8 energy and volume evaluator.
@@ -73,11 +74,18 @@ zero-based macro-body index and one of six parametric faces; support DOFs are
 fixed-translation flags in X/Y/Z order.
 
 The opt-in ANSYS cantilever mode uses fixed global Y nodal loads from the
-centered W-max tip band and consumes a solved CSV bundle. Algorithm 1
-qualifies local geometry sensitivities against Workbench solves before
-accepting thickness updates. The SED modes can use the same benchmark.
-The ordinary pressure workflow retains its existing result format. See
-the [ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md).
+centered W-max tip band and consumes the result bundle from Workbench.
+Algorithm 1 calls NLopt from C and checks local geometry sensitivities
+against full ANSYS solves before accepting thickness updates. It supports
+both compliance objective directions under a baseline-volume constraint.
+The SED modes can use the same benchmark. The ordinary pressure workflow
+retains its existing result format. See the [ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md).
+
+Fixed-force algorithm 1 requires type-0 control-point FFD and an x64 build
+with NLopt. The executable reads an explicit config path when supplied and
+otherwise uses `opt_config.txt` from its working directory. Each solve
+archive copies work-directory files, so a copied config may differ from the
+configuration used at launch.
 
 ## Terminology
 

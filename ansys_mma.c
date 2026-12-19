@@ -4,11 +4,11 @@
 
 #include "ansys_mma_mesh.c"
 
-#define MMA_MIN_VOLUME_RATIO 0.995
 #define MMA_MIN_DESIGNS 20
 #define MMA_PROBE_COUNT 6
 
 typedef struct OptMmaRunStruct {
+    double ObjectiveSign, MinVolumeRatio;
     OptMmaMeshStruct Mesh;
     OptMmaVariableStruct *Vars;
     double *X, *Previous, *Older, *Trial, *Move;
@@ -119,7 +119,7 @@ static int RestoreMmaDesign(OptWorkflowStateStruct *Opt,
                              const char *RunFolder)
 {
     const char *Files[] = { Opt -> Config.InpFile, Opt -> Config.DesignParametersFile,
-                           "Displacements.csv", "StrainEnergy.csv", "Volume.csv" };
+                           AnsysDisplacementCsv, "Strain Energy.txt", "Volume.txt" };
     char Folder[OPT_MAX_PATH], Name[48];
     int i;
 
@@ -179,7 +179,8 @@ static int PickMmaProbe(const OptWorkflowStateStruct *Opt, const OptMmaRunStruct
 }
 
 static int ValidateMmaGradients(OptWorkflowStateStruct *Opt, OptMmaRunStruct *R,
-                                const char *RunFolder, const double *Center)
+                                const char *RunFolder, const double *Center,
+                                const char *Stage)
 {
     const double Steps[] = { 0.0001, 0.001, 0.01 };
     int k, j, Used[MMA_PROBE_COUNT], Ok = TRUE;
@@ -189,6 +190,8 @@ static int ValidateMmaGradients(OptWorkflowStateStruct *Opt, OptMmaRunStruct *R,
         fprintf(stderr, "MMA: the remaining solve budget cannot validate gradients.\n");
         return FALSE;
     }
+    fprintf(stderr, "MMA %s gradient validation needs %d structural solves. "
+                    "Probe meshes are validation samples.\n", Stage, 2 * Probes);
     if (!LoadLegacyGeometryData(Opt, Opt -> Config.DataNewFile))
         return FALSE;
     for (k = 0; k < Probes; ++k) {
@@ -211,6 +214,9 @@ static int ValidateMmaGradients(OptWorkflowStateStruct *Opt, OptMmaRunStruct *R,
         double B = (float) IRIT_MIN(MMA_MAX_THICKNESS, Center[i] + H);
         double RefC = R -> Vars[i].DCompliance, RefV = R -> Vars[i].DVolume;
 
+        fprintf(stderr, "MMA %s gradient check %d/%d for variable %d "
+                        "(structural solves %d and %d).\n",
+                Stage, k + 1, Probes, i, R -> Solves + 1, R -> Solves + 2);
         memcpy(R -> Trial, Center, (size_t) R -> Count * sizeof(double));
         R -> Trial[i] = A;
         ApplyMmaThickness(Opt, R, R -> Trial);
@@ -267,11 +273,11 @@ static int ProposeMmaDesign(const OptWorkflowStateStruct *Opt, OptMmaRunStruct *
                             double *Change, double *Improvement)
 {
     OptMmaModelStruct C = { R -> Vars, R -> X, R -> BestC,
-                           1.0 / Opt -> BaselineCompliance, 0.0, FALSE };
+                           R -> ObjectiveSign / Opt -> BaselineCompliance, 0.0, FALSE };
     OptMmaModelStruct Upper = { R -> Vars, R -> X, R -> BestV,
                                 1.0 / Opt -> BaselineVolume, -1.0, TRUE };
     OptMmaModelStruct Lower = { R -> Vars, R -> X, R -> BestV,
-                               -1.0 / Opt -> BaselineVolume, MMA_MIN_VOLUME_RATIO, TRUE };
+                               -1.0 / Opt -> BaselineVolume, R -> MinVolumeRatio, TRUE };
     nlopt_opt MMA = nlopt_create(NLOPT_LD_MMA, (unsigned) R -> Count);
     double MinObj = 0.0;
     int i, Ok;
@@ -308,7 +314,7 @@ static int ProposeMmaDesign(const OptWorkflowStateStruct *Opt, OptMmaRunStruct *
              R -> Trial[i] <= MMA_MAX_THICKNESS && Delta <= R -> X[i] * R -> Move[i] + 1.0e-10;
         *Change = IRIT_MAX(*Change, Delta);
     }
-    *Improvement = Ok ? (R -> BestC / Opt -> BaselineCompliance - MinObj) *
+    *Improvement = Ok ? (R -> ObjectiveSign * R -> BestC / Opt -> BaselineCompliance - MinObj) *
                        Opt -> BaselineCompliance : 0.0;
     nlopt_destroy(MMA);
     return Ok && *Change > 1.0e-9;
@@ -319,7 +325,7 @@ static int FitMmaCandidateVolume(OptWorkflowStateStruct *Opt, OptMmaRunStruct *R
                                   double *Candidate, double *V, double *Change,
                                   double *Predicted)
 {
-    const double Target = 0.9985 * Opt -> BaselineVolume;
+    const double Target = (1.0 - 0.3 * (1.0 - R -> MinVolumeRatio)) * Opt -> BaselineVolume;
     double Low = -MMA_MAX_THICKNESS, High = MMA_MAX_THICKNESS, Shift = 0.0;
     int Pass, i;
 
@@ -337,14 +343,14 @@ static int FitMmaCandidateVolume(OptWorkflowStateStruct *Opt, OptMmaRunStruct *R
         if (!PrepareMmaGeometry(Opt, R, V))
             return FALSE;
         if (*V / Opt -> BaselineVolume <= 1.000001 &&
-            *V / Opt -> BaselineVolume >= MMA_MIN_VOLUME_RATIO - 1.0e-6) {
+            *V / Opt -> BaselineVolume >= R -> MinVolumeRatio - 1.0e-6) {
             *Change = *Predicted = 0.0;
             for (i = 0; i < R -> Count; ++i) {
                 double T = Candidate[i], Step = T - R -> X[i];
 
                 R -> Trial[i] = T;
                 *Change = IRIT_MAX(*Change, fabs(Step));
-                *Predicted -= R -> Vars[i].DCompliance * Step;
+                *Predicted -= R -> ObjectiveSign * R -> Vars[i].DCompliance * Step;
             }
             return *Change > 1.0e-9 && *Predicted > 0.0;
         }
@@ -409,6 +415,10 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
     double V, *Candidate = NULL;
     const char *Finish = "MMA initialization or baseline failed";
 
+    R.ObjectiveSign = Opt -> Config.MmaMaximizeCompliance ? -1.0 : 1.0;
+    R.MinVolumeRatio = 1.0 - (Opt -> Config.MmaVolumeTolerance > 0.0 ?
+                              Opt -> Config.MmaVolumeTolerance : 0.005);
+
     if (Opt -> LMin != MMA_ARMS || Opt -> LDef != 0 ||
         Opt -> Config.MaxIterations < 2 * MMA_PROBE_COUNT + 2) {
         fprintf(stderr, "ANSYS MMA requires an unskinned cross lattice and "
@@ -434,19 +444,22 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
     }
     OptPathJoin(R.History, sizeof(R.History), RunFolder, "MMAHistory.csv");
     if (!OptWriteLine(R.History, "Solve,Kind,Variable,ComplianceJ,VolumeM3,"
-                        "PredictedDecreaseJ,ThicknessChange,Status", FALSE) ||
+                        "PredictedImprovementJ,ThicknessChange,Status", FALSE) ||
         !InitLegacyDataFile(Opt) || !PrepareMmaGeometry(Opt, &R, &V) ||
         !SolveMmaDesign(Opt, &R, RunFolder))
         goto Cleanup;
     AcceptMmaDesign(Opt, &R, R.X);
-    if (!MmaHistory(&R, "Baseline", -1, R.BestC, R.BestV, 0.0, 0.0, "Accepted"))
+    if (!MmaHistory(&R, "Baseline", -1, R.BestC, R.BestV, 0.0, 0.0, "Accepted") ||
+        !WriteMmaBestDesign(Opt, &R, RunFolder))
         goto Cleanup;
     Finish = "MMA failed baseline element or gradient validation";
     if (!CheckMmaElementModel(Opt, &R.Mesh) ||
         !ComputeMmaGradients(Opt, &R.Mesh, R.Vars, R.X, R.Count) ||
-        !ValidateMmaGradients(Opt, &R, RunFolder, R.X) ||
+        !ValidateMmaGradients(Opt, &R, RunFolder, R.X, "baseline") ||
         !RestoreMmaDesign(Opt, &R, RunFolder) || !WriteMmaGradients(&R, RunFolder))
         goto Cleanup;
+    fprintf(stderr, "MMA baseline validation passed. Starting design trials "
+                    "after %d structural solves.\n", R.Solves);
 
     while (R.Solves < Opt -> Config.MaxIterations && Retry < 10) {
         double Change, Predicted, TrialC, TrialV;
@@ -460,9 +473,9 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
                 TrialC = Opt -> Compliance;
                 TrialV = Opt -> TotalVolume;
                 Status = TrialV / Opt -> BaselineVolume <= 1.000001 &&
-                         TrialV / Opt -> BaselineVolume >= MMA_MIN_VOLUME_RATIO - 1.0e-6 &&
-                         TrialC < R.BestC &&
-                         R.BestC - TrialC >= 0.05 * Predicted;
+                         TrialV / Opt -> BaselineVolume >= R.MinVolumeRatio - 1.0e-6 &&
+                         R.ObjectiveSign * (R.BestC - TrialC) > 0.0 &&
+                         R.ObjectiveSign * (R.BestC - TrialC) >= 0.05 * Predicted;
                 if (!MmaHistory(&R, "MMA trial", -1, TrialC, TrialV, Predicted,
                                 Change, Status ? "Feasible improvement" : "Rejected"))
                     goto Cleanup;
@@ -488,10 +501,13 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
             TrialState.X = Candidate;
             TrialState.Best = TrialRun;
             TrialState.BestStart = TrialStart;
+            fprintf(stderr, "MMA trial Run_%d improved compliance from %.9g J "
+                            "to %.9g J. Checking its gradients before acceptance.\n",
+                    TrialRun, R.BestC, (double) Opt -> Compliance);
             Finish = "MMA failed heterogeneous element or gradient validation";
             if (!CheckMmaElementModel(Opt, &R.Mesh) ||
                 !ComputeMmaGradients(Opt, &R.Mesh, R.Vars, Candidate, R.Count) ||
-                !ValidateMmaGradients(Opt, &R, RunFolder, Candidate) ||
+                !ValidateMmaGradients(Opt, &R, RunFolder, Candidate, "first trial") ||
                 !RestoreMmaDesign(Opt, &TrialState, RunFolder))
                 goto Cleanup;
             QualifiedHeterogeneous = TRUE;
@@ -502,7 +518,7 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
         }
 
         if (Change <= Opt -> Config.ThicknessChangeTolerance &&
-            (R.BestC - Opt -> Compliance) / Opt -> BaselineCompliance <= 1.0e-3)
+            R.ObjectiveSign * (R.BestC - Opt -> Compliance) / Opt -> BaselineCompliance <= 1.0e-3)
             ++Small;
         else
             Small = 0;
@@ -510,6 +526,9 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
         if (!MmaHistory(&R, "MMA design", -1, R.BestC, R.BestV, Predicted,
                         Change, "Accepted") || !WriteMmaBestDesign(Opt, &R, RunFolder))
             goto Cleanup;
+        fprintf(stderr, "MMA accepted thickness update %d from Run_%d "
+                        "after %d structural solves (compliance %.9g J).\n",
+                R.Accepted - 1, R.Best, R.Solves, R.BestC);
         if (R.Accepted >= MMA_MIN_DESIGNS && Small >= Opt -> Config.ConvergenceIterations) {
             Finish = "MMA converged";
             Ok = TRUE;

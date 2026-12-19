@@ -1,7 +1,194 @@
 # Changelog
 
+## 2026-12-19 — Record the current fixed-force geometry and MMA launch
+
+Reconstructed from the working-tree diff and archived results. `test.c`
+now uses the standard type-0 cross-tile center shape (0.4) for fixed-force
+runs. The earlier benchmark overrode it to zero. The historical 250 g
+calibration and gradient comparisons used the zero-center-shape geometry.
+See [D-022](DECISIONS.md#d-022--qualify-ansys-mma-on-the-solved-cantilever).
+
+Documented the result files, compliance definition, and the need to pass the
+same config explicitly to Debug and Release in the
+[ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md). Both installed x64 binaries
+generated Beam1 in geometry-only mode with the TEMP_SET settings. Both
+rejected the Release shortcut's settings because they disable FFD.
+
+Rebuilt the checked-out Release x64 source with
+`.build/mass250-check/build-release.cmd`. An inline `py -3 -` test of the
+rebuilt executable exported the mesh with each MMA objective and rejected
+fixed-force algorithm 1 with FFD disabled. The same script parsed the
+standalone MAPDL adapter. The build emitted C4201, C4100, C4101, and LNK4098.
+These checks started no structural solve.
+
+## 2026-12-14 — Export full-precision displacements from Workbench
+
+Saved a native APDL Commands object named
+`IRIT high-precision displacement export` under Solution in the active
+Beam1 Workbench project. It writes the solved nodal displacement vector
+in metres to the existing `TEMP_SET/Displacements.csv` input using
+explicit scientific formatting. This removes reliance on the Workbench
+display precision for the MMA displacement data. The C importer and the
+gradient method remain the same.
+
+Verified the APDL export on the saved result in a Workbench project copy.
+The generated input deck places the export after the structural solve.
+The same deck also completed a fresh isolated MAPDL baseline solve with
+zero solver errors. Its output passed the C element check and all 898
+local gradients computed successfully. An isolated Workbench batch baseline
+also produced its native CSV at the five-digit display setting and passed
+the same C replay with all 898 local gradients.
+
+## 2026-12-14 — Remove the unsupported Workbench core-count setting
+
+Removed `MinimumNumberOfCores` from the active
+`C:/irit/Asaf/RUN/ANSYS_SET/RunWB.wbjn`. The installed Workbench reported
+that the property was unsupported during run `20261214_211819`. The same
+attempt lost its shared ANSYS license and failed during model attachment.
+A model-only batch run on a project copy completed the external-model
+refresh and exported the SOLID185 B-bar input. No solve was launched.
+
+## 2026-12-14 — Link NLopt in the Visual Studio test project
+
+The active `../windowsVC2022/test/test.vcxproj` imports
+`test-nlopt.targets`. An x64 build discovers the installed NLopt header,
+import library, and DLL, defines `HAVE_NLOPT`, and deploys the matching
+DLL beside the executable. The existing C implementation calls
+`NLOPT_LD_MMA` directly. `test.c` also identifies the Visual Studio build
+option in its diagnostic for an executable built without NLopt.
+
+Removed the experimental `ansys_mapdl_script` setting from `opt_config.h`
+and `optimization_config_parser.c` and its Python dispatch from
+`legacy_fea.c`. The native Workbench batch invocation supplies structural
+results to the same optimizer.
+
+Built the actual Visual Studio project with MSBuild in Debug x64 and
+Release x64 and rebuilt the command-line Release executable. `dumpbin
+/imports` showed direct `nlopt_create` and `nlopt_optimize` imports in both
+Visual Studio executables. The deployed DLL matched the local NLopt
+2.11.0 binary by SHA-256. Both executables exited 0 and exported Beam1 in
+`--geometry-only` runs. No optimization or ANSYS solve was launched.
+
+## 2026-12-13 — Run fixed-mass compliance maximization with ANSYS MAPDL
+
+Reconstructed on 2026-12-14 from the local source diff, Saturday Codex
+session, and archived run. The work is present in the local worktree.
+`opt_config.h`, `optimization_config_parser.c`, and `opt_config.txt` expose
+the MMA objective and volume tolerance. `ansys_mma.c` applies the objective
+direction to proposal, acceptance, and convergence. `legacy_fea.c` invokes
+the optional `run-cantilever-mapdl.py` batch adapter, which saves the solver
+report and exports the solver-reported mass in the design-parameter CSV.
+`build-ansys-mma.cmd` discovers the local NLopt 2.11.0 installation, and
+`test.c` points users of a build without NLopt to that script. The 250 g
+example now uses the 50-solve limit.
+
+The session built Release x64 and launched
+`py -3.14 .build/mma-cantilever/run.py`. The saved run completed 50 MAPDL
+solves, passed 12 finite-difference comparisons, and accepted the baseline
+and 25 updates. The optimizer stopped at the solve budget and restored the
+best INP. See the [benchmark record](THESIS_NOTES.md#fixed-mass-mma-compliance-maximization).
+
+## 2026-12-12 — Report maximum deformation from the nodal vectors
+
+`ansys_results.c` now computes the maximum magnitude of the validated nodal
+displacement vectors for fixed-force ANSYS. `Summary.csv` reports the value in
+its existing `MaxDeflectionMm` column. The design-parameter CSV still supplies
+the mass check. It can have a zero or blank deformation parameter. The reader
+keeps empty CSV fields in place and preserves the legacy two-value call.
+`docs/IRIT_MMA_ANSYS_TODO.md` describes the result sources and units.
+
+Built Release x64 with `.build/mass250-check/build-release.cmd` and rebuilt
+the replay harness with `.build/sed-repair/run-build.cmd`. Ran `py -3.14
+.build/deformation-check/check.py`. The production workflow reported
+5.88025939776 mm from the archived combined displacement CSV and from the
+three directional text files with a blank deformation before the mass column.
+Both cases reproduced the archived mass and compliance. The check also wrote
+two corrected summary copies for the December 12 archives. No new solve ran.
+
+## 2026-12-12 — Diagnose and retune fixed-force algorithm 3 SED
+
+The archived `20261212_204243` Beam1 run used a 2,200 Pa effective SED target
+and finished its logged iterations at 435.92 g and 0.59331 J, from 164.39 g
+and 5.87930 J. Its `SED.txt` contains only a header. The fixed-force importer
+computed SED from the Mechanical element strain energy and volume tables.
+
+`test.c` now writes `SubtileSED.csv` under each fixed-force algorithm 3
+iteration archive. The report records SED and its effective target in Pa, the
+solved thickness, and the next thickness after neighbour matching. The console
+reports the number of arms above and below target. `opt_config.txt` documents
+the units and update direction. The SED ratio and clamp retain their existing
+values. In `C:/irit/Asaf/RUN/TEMP_SET/opt_config.txt`, changed only `sed_value`
+from 20 to 120,000 (132,000 Pa effective). The original is saved under
+`.build/sed-repair`.
+
+Built Release x64 with `.build/mass250-check/build-release.cmd`. Replayed the
+baseline through `ProcessIterationData` with the new target and integrated
+the next mesh at 107.29 g. ANSYS MAPDL batch solves of both meshes returned
+5.62975 J and 8.80978 J with zero solver errors. A full Workbench optimization
+was outside this verification.
+
+## 2026-12-10 - Prepare a calibrated 250 g MMA configuration
+
+The user's latest run used algorithm 3 and grew from 164 g to about 615 g.
+Added `docs/ansys-cantilever-250g.opt_config.txt` with algorithm 1, calibrated
+starting thickness 0.125572768378, minimum thickness 0.04, an 80-solve budget,
+and thickness tolerance 0.0005. Existing MMA uses 5% relative moves and accepts
+99.5-100% baseline volume, giving approximately 248.75-250 g at fixed density.
+See `docs/ansys-250g-tuning.md` for evidence and usage. These settings do not
+change the user's active TEMP_SET configuration automatically.
+
+`ansys_mma.c` now restores `Strain Energy.txt` and `Volume.txt`, matching the
+current production importer, instead of requiring unavailable element CSVs.
+Built `.build/mass250-check/run-build.cmd`; geometry calibration integrated
+the exported mesh at 0.250000002265 kg. A no-solve harness call to the actual
+`RestoreMmaDesign` using archived Run_1 passed its full import and energy/mass
+checks. Compiler warnings C4201, C4100, C4101 and LNK4098 remain. No full MMA
+optimization or new ANSYS solve was run.
+
+## 2026-12-10 - Accept ANSI and UTF-8 Mechanical volume headers
+
+`ReadAnsysElementResults` was rejecting the current `Volume.txt`: Mechanical
+wrote superscript 3 as byte B3, whereas the source header used UTF-8 C2 B3.
+`ansys_results.c` now accepts both explicit byte sequences, independently of
+the compiler source code page, and prints the actual unexpected header on
+failure. Unit conversions and complete element-ID validation remain required.
+The shared design-summary parser also now maps mass/deformation using the
+Workbench description row, preserving the legacy order for unlabeled files.
+
+Built the production-reader harness using `.build/element-check/run-build.cmd`
+(compiler/linker warnings C4201, C4100, C4101 and LNK4098). Reading the live
+TEMP_SET exports succeeded for all 45,360 elements: energy 2.93964353549 J,
+volume 6.08862456000e-5 m^3, reported mass 0.164393057438 kg, deformation 0 m.
+`py -3 .build/element-check/check.py` passed identical ANSI/UTF-8 imports and
+rejection of an incorrect cm^3 header. No full optimization run was performed.
+
 This log records material project changes. Entries made before local source
 control is initialized may be reconstructed from local files and timestamps.
+
+## 2026-12-10 — Read Mechanical text element results in benchmark mode
+
+`ansys_results.c` now uses the existing ID-indexed table parser for Mechanical's
+`Strain Energy.txt` and `Volume.txt` exports in fixed-force benchmark mode.
+It requires fresh files with the expected tab-separated headers and converts
+mJ to J and mm³ to m³ before the existing energy and mass consistency checks.
+
+## 2026-12-05 — Read Mechanical directional deformation for ANSYS MMA
+
+`ansys_results.c` now imports current `X_Deformation.txt`,
+`Y_Deformation.txt`, and `Z_Deformation.txt` when the solver has not
+provided a current combined CSV. It validates a complete row set for
+each axis by INP node ID, reads mm or m from the headers, and writes
+`Displacements.csv` in metres after all three components validate.
+`test.c` documents the nodal displacement units, and `ansys_mma.c`
+uses the same CSV filename for accepted-design restoration.
+See [D-023](DECISIONS.md#d-023--normalize-mechanical-directional-deformation-on-import).
+
+The Release x64 build with NLopt linked successfully. A harness using the
+production reader matched all 223,584 nodes in the supplied ANSYS texts
+and independently checked all converted values and CSV readback. It also
+checked shuffled sparse IDs, mixed mm/m units, stale CSV fallback, and
+rejection of stale or missing axis files and malformed tables. This check
+used the existing exports and did not launch a structural solve.
 
 ## 2026-12-04 — Enable fixed-force ANSYS MMA
 

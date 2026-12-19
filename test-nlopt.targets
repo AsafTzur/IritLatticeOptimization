@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <NLoptDir Condition="'$(NLoptDir)' == ''">$(IRIT_MMA_NLOPT_DIR)</NLoptDir>
+    <NLoptDir Condition="'$(NLoptDir)' == '' and Exists('$(MSBuildThisFileDirectory).build\dependencies\nlopt-2.11.0\include\nlopt.h')">$(MSBuildThisFileDirectory).build\dependencies\nlopt-2.11.0</NLoptDir>
+    <NLoptDir Condition="'$(NLoptDir)' == ''">$(MSBuildThisFileDirectory)..\windowsVC2022\nlopt</NLoptDir>
+    <NLoptAvailable Condition="Exists('$(NLoptDir)\include\nlopt.h') and Exists('$(NLoptDir)\lib\nlopt.lib') and Exists('$(NLoptDir)\bin\nlopt.dll')">true</NLoptAvailable>
+    <UseNLopt Condition="'$(UseNLopt)' == '' and '$(Platform)' == 'x64' and '$(NLoptAvailable)' == 'true'">true</UseNLopt>
+    <UseNLopt Condition="'$(UseNLopt)' == ''">false</UseNLopt>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(UseNLopt)' == 'true' and '$(Platform)' == 'x64'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(NLoptDir)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>HAVE_NLOPT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>$(NLoptDir)\lib\nlopt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <Target Name="ValidateTestNLopt" BeforeTargets="PrepareForBuild" Condition="'$(UseNLopt)' == 'true'">
+    <Error Condition="'$(Platform)' != 'x64'" Text="The IRIT test project requires the x64 platform when UseNLopt is enabled." />
+    <Error Condition="'$(NLoptAvailable)' != 'true'" Text="NLopt files are missing from $(NLoptDir). Set NLoptDir or IRIT_MMA_NLOPT_DIR to an x64 install containing include\nlopt.h, lib\nlopt.lib, and bin\nlopt.dll." />
+  </Target>
+  <Target Name="CopyTestNLopt" AfterTargets="Build" Condition="'$(UseNLopt)' == 'true' and '$(Platform)' == 'x64'">
+    <Copy SourceFiles="$(NLoptDir)\bin\nlopt.dll" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

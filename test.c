@@ -84,7 +84,7 @@ typedef enum OptElementOwnerType {
 typedef struct OptNodeStruct {
     int Id;
     CagdRType X, Y, Z;
-    CagdRType Displacement[3];
+    CagdRType Displacement[3]; /* Global X/Y/Z displacement in metres. */
     CagdRType FixedForceY;
 } OptNodeStruct;
 
@@ -325,6 +325,10 @@ static CagdRType DesignUpdateAsaf(OptWorkflowStateStruct *Opt,
                                   int Count,
                                   const CagdRType *Prev,
                                   int Iter);
+static void WriteAsafSedReport(const OptWorkflowStateStruct *Opt,
+                               const CagdRType *Prev,
+                               const char *RunFolder,
+                               int Iter);
 static CagdRType ComputeMaxThicknessChange(const OptWorkflowStateStruct *Opt,
                                            const CagdRType *Prev,
                                            int Count);
@@ -566,7 +570,9 @@ static int RunWorkflow(OptWorkflowStateStruct *Opt)
 #ifdef HAVE_NLOPT
         return RunAnsysMMAWorkflow(Opt, TargetBaseFolder);
 #else
-        fprintf(stderr, "ANSYS MMA requires Release x64 with UseNLopt=true.\n");
+        fprintf(stderr, "This executable was built without NLopt. Build the "
+                        "Visual Studio x64 test project with UseNLopt=true "
+                        "or use build-ansys-mma.cmd.\n");
         return FALSE;
 #endif
     }
@@ -831,6 +837,9 @@ static int ProcessIterationData(OptWorkflowStateStruct *Opt, int Iter)
     }
 
     ApplyNeighbourMatching(Opt);
+    if (Opt -> Config.AnsysFixedForceY != 0.0 &&
+        Opt -> Config.OptimizationAlgorithm == 3)
+        WriteAsafSedReport(Opt, PrevThickness, TargetBaseFolder, Iter);
 
 #ifdef _WIN32
     {
@@ -1705,11 +1714,12 @@ static CagdRType DesignUpdateAsaf(OptWorkflowStateStruct *Opt,
                     if (AbsThicknessChange > MaxThicknessChange)
                         MaxThicknessChange = AbsThicknessChange;
 
-                    fprintf(stderr,
-                            "Tile[%d,%d,%d] TileIndex=%d Sub=%d "
-                            "SED=%g Told=%g Tnew=%g Change=%g\n",
-                            U, V, W, TileIndex, L,
-                            Tile -> SubTiles[L].SED, TOld, TNew, Change);
+                    if (Opt -> Config.AnsysFixedForceY == 0.0)
+                        fprintf(stderr,
+                                "Tile[%d,%d,%d] TileIndex=%d Sub=%d "
+                                "SED=%g Told=%g Tnew=%g Change=%g\n",
+                                U, V, W, TileIndex, L,
+                                Tile -> SubTiles[L].SED, TOld, TNew, Change);
                     ++Counter;
                 }
             }
@@ -1720,6 +1730,52 @@ static CagdRType DesignUpdateAsaf(OptWorkflowStateStruct *Opt,
         OptFatal("DesignUpdateAsaf did not consume all thickness values");
 
     return MaxThicknessChange;
+}
+
+/***************************************************************************
+* DESCRIPTION:                                                             *
+* Records the fixed-force SED used by algorithm 3 and the next thickness   *
+* after neighbour matching, alongside the solved input design.            *
+***************************************************************************/
+static void WriteAsafSedReport(const OptWorkflowStateStruct *Opt,
+                               const CagdRType *Prev,
+                               const char *RunFolder,
+                               int Iter)
+{
+    char Name[OPT_MAX_NAME], Path[OPT_MAX_PATH];
+    CagdRType Target = Opt -> Config.SedValue * Opt -> Config.SafetyFactorSed;
+    int T, L, Index = 0, Above = 0, Below = 0;
+    FILE *F;
+    int Ok;
+
+    snprintf(Name, sizeof(Name), "Run_%d%cSubtileSED.csv", Iter, OPT_PATH_SEP);
+    OptPathJoin(Path, sizeof(Path), RunFolder, Name);
+    F = fopen(Path, "w");
+    if (F == NULL) {
+        fprintf(stderr, "Warning: cannot write %s\n", Path);
+        return;
+    }
+    Ok = fprintf(F, "TileIndex,SubtileIndex,SEDPa,TargetSEDPa,"
+                    "SolvedThickness,NextThickness\n") >= 0;
+    for (T = 0; Ok && T < Opt -> Lattice.TileCount; ++T) {
+        const OptTileStruct *Tile = &Opt -> Lattice.Tiles[T];
+
+        for (L = Opt -> LDef; Ok && L < Opt -> LDef + Opt -> LMin; ++L) {
+            const OptSubTileStruct *SubTile = &Tile -> SubTiles[L];
+
+            Above += SubTile -> SED > Target;
+            Below += SubTile -> SED < Target;
+            Ok = fprintf(F, "%d,%d,%.17g,%.17g,%.17g,%.17g\n", T, L,
+                         (double) SubTile -> SED, (double) Target,
+                         (double) Prev[Index++], (double) SubTile -> Thickness) >= 0;
+        }
+    }
+    if (fclose(F) != 0 || !Ok)
+        fprintf(stderr, "Warning: incomplete report %s\n", Path);
+    else
+        fprintf(stderr, "Algorithm 3: target %.9g Pa, %d/%d arms above and "
+                        "%d/%d below. Computed SED and next thickness: %s\n",
+                (double) Target, Above, Index, Below, Index, Path);
 }
 
 /***************************************************************************
@@ -2324,7 +2380,7 @@ static int PreProcessTile1FaceParam(
     BPrm -> BndryShape = 0.1;
     BPrm -> CntrShape = 0.4;
     BPrm -> Circular = Circ;
-    BPrm -> InnerRadius = 0.0;
+    BPrm -> InnerRadius = 0;
     BPrm -> OuterRadius = OuterRadius;
     BPrm->Bndry[0] = SkinThickness[0];
     BPrm->Bndry[1] = SkinThickness[1];
@@ -2545,15 +2601,6 @@ static IritPrsrObjectStruct *PreProcessTile(
                                       Opt -> Legacy.Data[BaseIndex + 5][1],
                                       Circle, FaceSkin[OPT_FACE_U_MIN])) {
                 return NULL;
-            }
-
-            /* IRIT expands uniform and varying junctions differently for
-             * nonzero CntrShape. Zero removes the finite jump at equal radii
-             * and gives SED and MMA the same fixed-force benchmark geometry. */
-            if (Opt -> Config.AnsysFixedForceY != 0.0) {
-                UMinPrms.CntrShape = UMaxPrms.CntrShape = 0.0;
-                VMinPrms.CntrShape = VMaxPrms.CntrShape = 0.0;
-                WMinPrms.CntrShape = WMaxPrms.CntrShape = 0.0;
             }
 
             Tile = IritUserMicro3DCrossTile(&UMinPrms,

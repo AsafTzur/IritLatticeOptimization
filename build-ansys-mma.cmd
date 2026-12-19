@@ -8,6 +8,7 @@ if errorlevel 1 (
 )
 
 if not defined IRIT_MMA_IRIT_DIR set "IRIT_MMA_IRIT_DIR=.."
+if not defined IRIT_MMA_NLOPT_DIR if exist ".build\dependencies\nlopt-2.11.0\include\nlopt.h" set "IRIT_MMA_NLOPT_DIR=%CD%\.build\dependencies\nlopt-2.11.0"
 if not defined IRIT_MMA_NLOPT_DIR set "IRIT_MMA_NLOPT_DIR=%IRIT_MMA_IRIT_DIR%\windowsVC2022\nlopt"
 if not defined IRIT_MMA_THIRD_PARTY_DIR set "IRIT_MMA_THIRD_PARTY_DIR=C:\C"
 set "IRIT_MMA_BUILD_DIR=.build\mma-release"
