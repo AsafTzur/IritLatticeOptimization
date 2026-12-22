@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-22 — Use zero center shape for fixed-force MMA
+
+Recorded the December 19 change to `test.c`. For fixed-force algorithm 1,
+`PreProcessTile` passes zero center shape on all six type-0 cross arms.
+Both exported designs and local sensitivity probes use this callback.
+`RunWorkflow` prints the selected junction geometry. The SED geometry and
+the MMA gradient acceptance criteria retain their previous settings.
+
+The Release x64 build (`.build/mass250-check/build-release.cmd`) completed.
+An isolated native MAPDL verification accepted the first MMA update after
+26 solves. The subsequent user run `20261219_233841` recorded 12 passing
+gradient checks and 25 accepted updates in 50 solves.
+
 ## 2026-12-19 — Record the current fixed-force geometry and MMA launch
 
 Reconstructed from the working-tree diff and archived results. `test.c`

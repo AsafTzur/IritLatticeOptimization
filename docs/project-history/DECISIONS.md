@@ -1,5 +1,16 @@
 # Design Decisions
 
+## D-026 — Use zero center shape on fixed-force MMA cross tiles
+
+Recorded 2026-12-22. At equal arm radii, the two interior-junction
+formulas meet when the type-0 center shape parameter is zero. Use that
+value for the fixed-force algorithm 1 export and its local probes.
+The standard center shape of 0.4 produced a 28.46% compliance-gradient
+discrepancy in run `20261219_215626`. Retain the gradient check and the
+existing geometry for other optimization modes. At the same nominal arm
+thickness the two junction shapes have different volumes, so comparisons
+between optimizers must also specify the geometry and starting mass.
+
 ## D-025 — Select the fixed-force MMA objective in the configuration
 
 Date 2026-12-13, reconstructed from the source and completed run.

@@ -568,6 +568,8 @@ static int RunWorkflow(OptWorkflowStateStruct *Opt)
     if (Opt -> Config.AnsysFixedForceY != 0.0 &&
         Opt -> Config.OptimizationAlgorithm == 1) {
 #ifdef HAVE_NLOPT
+        fprintf(stderr, "ANSYS MMA: using type-0 cross tiles with zero "
+                        "center shape to avoid a junction jump at equal radii.\n");
         return RunAnsysMMAWorkflow(Opt, TargetBaseFolder);
 #else
         fprintf(stderr, "This executable was built without NLopt. Build the "
@@ -2601,6 +2603,16 @@ static IritPrsrObjectStruct *PreProcessTile(
                                       Opt -> Legacy.Data[BaseIndex + 5][1],
                                       Circle, FaceSkin[OPT_FACE_U_MIN])) {
                 return NULL;
+            }
+
+            /* The equal- and unequal-radius junction formulas meet at
+             * equal radii when center shape is zero. Use the same rule
+             * for exported MMA designs and local sensitivity probes. */
+            if (Opt -> Config.AnsysFixedForceY != 0.0 &&
+                Opt -> Config.OptimizationAlgorithm == 1) {
+                UMinPrms.CntrShape = UMaxPrms.CntrShape = 0.0;
+                VMinPrms.CntrShape = VMaxPrms.CntrShape = 0.0;
+                WMinPrms.CntrShape = WMaxPrms.CntrShape = 0.0;
             }
 
             Tile = IritUserMicro3DCrossTile(&UMinPrms,
