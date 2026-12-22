@@ -1,5 +1,106 @@
 # Session Handoff
 
+## 2026-12-22 — Publish the MMA junction fix and Beam1 benchmark
+
+Pushed the December 19 `test.c` fix in `9735044` on `feature/mma-ansys`.
+The [junction decision](DECISIONS.md#d-026--use-zero-center-shape-on-fixed-force-mma-cross-tiles)
+limits the zero-center override to fixed-force MMA. Recorded the completed
+user run and archived its three small result tables with the
+[thesis benchmark](THESIS_NOTES.md#beam1-fixed-force-mma-compliance-minimization-december-1920-2026).
+`Import-Csv` on the MMA history found 25 accepted proposals and 12 passed
+gradient pairs. `Get-FileHash` verified each copied table against the
+original. This publication used the existing results.
+
+The user plans a finer lattice and a larger solve budget. The current
+configuration validator in `optimization_config_parser.c` rejects
+fixed-force algorithm 1 when `max_iterations > 50` before launching ANSYS.
+Failure email was discussed. No mail sender or run monitor was configured.
+
+## 2026-12-19 Assess an SED warm start for a replacement MMA workflow
+
+The user asked for a code proposal and whether three solved SED designs can
+provide the initial sensitivity matrix. A read-only `py -3 -` audit compared
+the first three archived thickness vectors in two runs. In
+`20261212_204243` both SED updates changed all 1,440 arm entries. The two
+design differences from the baseline were independent, so the three solved
+designs provide at most two directional secants for global compliance or
+volume. They leave the individual sensitivities underdetermined. In
+`20261219_215626` the two differences were collinear and affected the two
+arms of one shared variable. The central compliance slope was -1.194 J per
+thickness unit, while the one-sided slopes were -40.65 and +38.26. This
+shows why a centered value alone can hide the geometry transition.
+
+The proposal keeps SED as a source of a mass-feasible starting design.
+First use a consistent cross-junction construction over the perturbation
+range and validate a small number of grouped thickness variables with
+central differences from full solves. Log baseline and perturbed results,
+both one-sided slopes, and the centered slopes. Give only the resulting
+responses, gradients, bounds, and optimizer state to the MMA update.
+Recompute gradients as the accepted design changes. The full-resolution
+path can later use a validated sensitivity provider in the same interface.
+No production source changed and no new solver run was launched.
+
+## 2026-12-19 Verify why Workbench MMA run 20261219_215626 stopped
+
+The complete archive contains all three solves. The first central-difference
+pair, for variable 188, failed the compliance gradient check before the first
+MMA proposal. From `MMAHistory.csv` the local slope was -0.8541172 and the
+ANSYS slope was -1.1939377 J per thickness unit. The relative difference
+was 28.46%. Archived force work and twice the element strain energy agreed
+for all three solves with the same 32 loads totaling 1,000 N.
+
+An inline `py -3 -` audit built and ran a production-code replay under
+`.build/mma-probe-215626-efpb7rpg`. It imported the saved baseline, passed
+the C3D8 element comparison and reproduced the local slope. The local
+volume slope of 3.29905e-6 m³ per thickness unit agreed with the full-solve
+3.30007e-6. Increasing the relative probe from 0.0001 to 0.001 switched the
+two affected cross tiles from the approximately equal-radius to different-
+radius junction rule and reduced their combined volume by about 16.6%.
+Matching the full-solve step (0.005) still gave a frozen-displacement slope
+of -0.8567827. The replay used existing solver files and launched no ANSYS.
+See the [experimental record](THESIS_NOTES.md#current-cross-tile-geometry).
+
+The desired replacement boundary keeps geometry, ANSYS execution, and
+result import outside the MMA update. The update requires the current
+thickness vector, objective and constraint values and derivatives, bounds,
+and its iteration state. FFD, SOLID185/B-bar, and invariant loads are
+assumptions of the current sensitivity implementation. A design-dependent
+load requires its contribution to the compliance derivative or external
+differencing of the full analysis. No production source changed.
+
+## 2026-12-19 Audit the MMA replacement boundary
+
+The user asked which MMA-related lines are in the shared geometry,
+optimization, and ANSYS blocks so they can replace MMA. Compared
+`feature/mma-ansys` at `60f0579` with `be65e45` using `git diff`,
+`git show`, `git log -S`, and `git blame`. This was a source audit.
+
+- `b0a2565` added the fixed-force MMA workflow in `ansys_mma.c`, its
+  geometry probes in `ansys_mma_mesh.c`, and its local C3D8 evaluator in
+  `ansys_hex8.c`. These use private C includes and share
+  `OptWorkflowStateStruct` with `test.c`.
+- The shared geometry block skips CAD volume integration for fixed-force
+  algorithm 1. MMA integrates exported element volumes instead. The
+  `PreProcessTile` callback also has a generic quiet flag used by MMA
+  probes. The historical zero-center-shape override was removed in
+  `60f0579`.
+- The main workflow dispatches fixed-force algorithm 1 before its ordinary
+  iteration loop. The latter still calls the older `DesignUpdateMMA`,
+  which predates the fixed-force branch. Replacing both algorithms requires
+  addressing both entries. The objective settings and fixed-force
+  algorithm-1 geometry and solve-budget checks also live in config code.
+- The Workbench launch function predates both fixed-force setup commits.
+  `RunSimulation` and INP augmentation support fixed loads, mesh
+  correspondence, and result freshness. Fixed-force SED algorithms 0 and 3
+  also use that infrastructure and the shared result reader and summary.
+  The preparatory commits consolidated older result readers into the same
+  module, so wholesale reversion would also affect the legacy solver path.
+
+For a replaceable optimizer, keep algorithm dispatch at the workflow
+boundary, pass the CAD volume request to the geometry block explicitly,
+and keep load setup, solver execution, and result import shared. No C code
+was changed and no build or ANSYS solve ran during this audit.
+
 ## 2026-12-19 Prepare the MMA branch changes for publication
 
 The user requested documentation, a commit, and a push to
@@ -12,8 +113,8 @@ project settings live outside this Git checkout. See the
 The current `test.c` leaves the type-0 center shape at 0.4. The previous
 250 g calibration used zero center shape, so it is kept as a historical
 example. Run `20261219_215626` archives a 238.082 g baseline at initial
-thickness 0.1 and one completed finite-difference probe. The archive contains
-no completed gradient pair or accepted thickness update. The Release rebuild
+thickness 0.1. Its completed first gradient pair failed before any thickness
+update was accepted. See the diagnostic above. The Release rebuild
 and geometry-only tests for both objectives passed with FFD enabled.
 
 ## 2026-12-19 Diagnose the Debug and Release MMA launch difference

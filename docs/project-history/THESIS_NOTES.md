@@ -301,11 +301,56 @@ changed. The archive ends during simulation execution at iteration 6.
 ### Current cross-tile geometry
 
 The later Workbench MMA archive `20261219_215626` contains a uniform
-thickness-0.1 baseline at 238.082 g and 3.15518 J. Its only completed probe
-was the negative perturbation for variable 188, archived at 237.751 g and
-3.17551 J. The pair and the gradient check are incomplete. The current
-source uses the standard 0.4 center shape. Earlier calibration and gradient
-results used the zero-center-shape benchmark in [D-022](DECISIONS.md#d-022--qualify-ansys-mma-on-the-solved-cantilever).
+thickness-0.1 baseline at 238.082 g and 3.15518 J. The first central-difference
+pair, for variable 188, gave 3.175506 J and 3.174312 J at approximately
+0.0995 and 0.1005. The local predicted compliance slope was -0.854117 J
+per thickness unit versus -1.193938 from the two ANSYS solves. The 28.46%
+relative discrepancy failed the baseline gradient check before MMA proposed
+its first update. The local volume slope (3.29905e-6 m³ per thickness unit)
+agreed with ANSYS (3.30007e-6). In all three solves the same loads were
+applied, and force work agreed with twice integrated strain energy.
+
+An offline replay through the C model used for this run passed the baseline
+element comparison. Its type-0 generator used a center shape of 0.4 and switched
+interior cuboid formulas when its radius equality test changes. The volume
+of the two affected tiles was 7.34822e-7 m³ at equal thickness and
+approximately 6.128e-7 m³ with a relative probe of 0.001. At relative
+step 0.0001 the frozen-displacement compliance slope was -0.599409.
+Using the same relative step as the ANSYS probes (0.005) gave -0.856783,
+so the step size alone does not explain the gradient mismatch. Earlier
+calibration and gradient checks used the zero-center-shape benchmark in
+[D-022](DECISIONS.md#d-022--qualify-ansys-mma-on-the-solved-cantilever).
+
+## Beam1 fixed-force MMA compliance minimization, December 19–20, 2026
+
+Run `20261219_233841` used a 2 × 5 × 24 lattice (240 tiles), 898
+independent thickness variables, a uniform initial thickness of 0.1 and
+a fixed +1,000 N global Y load. The model used unskinned type-0 cross
+tiles with FFD and zero center shape. Both endpoints below use this
+geometry convention. Compliance is the work of the prescribed nodal
+forces, computed as the sum of each force times its solved displacement.
+
+| Solved quantity | Baseline (solve 1) | Last accepted design (solve 50) |
+| --- | ---: | ---: |
+| Compliance (J) | 5.629747 | 2.784351 |
+| Maximum nodal displacement magnitude (mm) | 5.630696 | 2.786309 |
+| Material volume (m³) | 6.08862456 × 10⁻⁵ | 6.08110475 × 10⁻⁵ |
+| Mass (g) | 164.393057 | 164.189853 |
+
+Compliance fell by 50.54% and material volume fell by 0.124% relative
+to the baseline. Of the 50 structural solves, one evaluated the baseline,
+24 formed 12 central-difference pairs, and 25 evaluated MMA proposals.
+All 12 sampled gradient checks passed and all 25 proposed updates were
+accepted. Solve 14 produced the first accepted update, at 5.364960 J.
+Its acceptance is logged under solve 26 after checking its gradients.
+The finish reason was `MMA solve budget reached`. Convergence and
+performance at higher tile counts remain open.
+
+The [solver summary](data/20261219_233841/Summary.csv) gives the physical
+results for every solve. The [MMA history](data/20261219_233841/MMAHistory.csv)
+identifies probes, trials, and accepted designs. The [best design record](data/20261219_233841/MMABest.csv)
+counts the baseline among its 26 accepted designs. The full local archive
+is `C:\irit\Asaf\RUN\20261219_233841`.
 
 ## Evidence still needed
 
