@@ -71,6 +71,7 @@ typedef struct OptConfigStruct {
     /* Optional per-axis arrays indexed like LatticeCountLists. Each
      * bracketed entry sums to the corresponding per-body total. */
     OptLatticeSegmentsStruct *LatticeSegments[3];
+    char MmaResumeFolder[IRIT_OPT_MAX_PATH];
 } OptConfigStruct;
 
 int IritOptRun(const OptConfigStruct *Config);

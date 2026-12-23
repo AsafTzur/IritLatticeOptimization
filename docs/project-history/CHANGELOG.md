@@ -1,5 +1,39 @@
 # Changelog
 
+## 2026-12-23 — Continue a budget-limited fixed-force MMA run
+
+Added the optional `mma_resume_folder` setting in `opt_config.h` and
+`optimization_config_parser.c`. In `ansys_mma.c` the optimizer rebuilds its
+state from archived FE results using the existing optimization loop. The
+resume path requires a finished budget-limited run, a larger total budget,
+and matching solver decks. It writes a new archive. See the
+[launch example](../IRIT_MMA_ANSYS_TODO.md#continue-a-completed-mma-run).
+
+A PowerShell archive check verified the 50-solve finish marker, 2 × 10 × 40
+lattice header and 250 required nonempty files in `20261222_223611`.
+Applying the move update to the archived designs at solves 46–49 reproduced
+all 2,900 solve-49 move limits exactly. The 4,800 solve-50 arm entries
+also agreed within each shared variable group.
+MSVC `cl /TC /Zs` with the Release x64/NLopt defines checked `test.c`
+and `optimization_config_parser.c` and exited 0. `git diff --check` was
+clean. This source-only verification did not exercise a resumed solve.
+
+Updated the MMA startup message in `test.c` to print the selected archive
+or uniform starting thickness. Added resume guidance to `opt_config.txt`
+and the ANSYS cantilever example. Set the external Release-folder
+`opt_config.txt` to resume `20261222_223611` with a total budget of 100.
+Readback matched the archived 2 × 10 × 40 lattice, mesh sample and 50-solve
+finish record. The MSVC syntax check passed again after the driver edit.
+
+## 2026-12-22 — Allow larger fixed-force MMA solve budgets
+
+Removed the fixed ceiling of 50 from the fixed-force algorithm 1 checks in
+`optimization_config_parser.c`. The benchmark config still specifies 50.
+The [ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md) now identifies this as a
+benchmark setting. Source inspection confirmed the positive-budget check
+and the use of `MaxIterations` in the solve loop. The user requested no
+compilation or executable tests while an optimization was running.
+
 ## 2026-12-22 — Use zero center shape for fixed-force MMA
 
 Recorded the December 19 change to `test.c`. For fixed-force algorithm 1,

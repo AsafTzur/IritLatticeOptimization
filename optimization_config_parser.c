@@ -608,6 +608,7 @@ static int ConfigHandleEntry(const char *Key, const char *Value, void *Context)
         return TRUE;
     }
     CONFIG_REAL("mma_volume_tolerance", MmaVolumeTolerance);
+    CONFIG_STRING("mma_resume_folder", MmaResumeFolder);
     if (strcmp(Key, "root_folder") == 0 || strcmp(Key, "base_folder") == 0) {
         snprintf(Config->BaseFolder, sizeof(Config->BaseFolder), "%s", Value); return TRUE;
     }
@@ -758,9 +759,9 @@ int OptimizationConfigValidate(const OptConfigStruct *Config)
          !isfinite(Config->MinimumThickness) || Config->MinimumThickness <= 0.0 ||
          !isfinite(Config->InitialThickness) ||
          Config->InitialThickness < Config->MinimumThickness ||
-         Config->InitialThickness > 0.22 || Config->MaxIterations > 50)) {
-        fprintf(stderr, "ANSYS MMA requires type-0 FFD, thickness bounds "
-                "within (0, 0.22], and at most 50 structural solves.\n");
+         Config->InitialThickness > 0.22)) {
+        fprintf(stderr, "ANSYS MMA requires type-0 FFD and thickness bounds "
+                "within (0, 0.22].\n");
         return FALSE;
     }
     for (Axis = 0; Axis < 3; ++Axis) {

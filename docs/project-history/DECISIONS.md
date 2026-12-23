@@ -1,5 +1,16 @@
 # Design Decisions
 
+## D-027 — Recover MMA state by replaying archived solves
+
+The existing archives include solved input decks, displacements, element
+energies, volumes and reported mass. They omit a complete terminal optimizer
+checkpoint. Use these results to reconstruct the same acceptance, move and
+gradient history through the ordinary loop with a larger total solve budget.
+Require matching decks before reusing a solved field. A fresh baseline at
+the last thickness vector would reset the volume target and move history.
+Replay trades local processing time and disk space for compatibility with
+completed archives, including `20261222_223611`.
+
 ## D-026 — Use zero center shape on fixed-force MMA cross tiles
 
 Recorded 2026-12-22. At equal arm radii, the two interior-junction

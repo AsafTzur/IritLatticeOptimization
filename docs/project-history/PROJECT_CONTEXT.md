@@ -34,6 +34,11 @@ without checking their timestamps and contents.
 
 ## Runtime workflow
 
+Fixed-force MMA can extend a completed, budget-limited archive through the
+optional `mma_resume_folder` setting. `max_iterations` is the total solve
+budget across the original and continued work. See the
+[restart procedure](../IRIT_MMA_ANSYS_TODO.md#continue-a-completed-mma-run).
+
 1. Parse and validate the unified configuration.
 2. Resolve default paths relative to `root_folder`.
 3. Load every trivariate macro body from the configured ITD file.

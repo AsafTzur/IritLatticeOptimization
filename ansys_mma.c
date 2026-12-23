@@ -12,7 +12,7 @@ typedef struct OptMmaRunStruct {
     OptMmaMeshStruct Mesh;
     OptMmaVariableStruct *Vars;
     double *X, *Previous, *Older, *Trial, *Move;
-    int Count, Solves, Accepted, Best;
+    int Count, Solves, Accepted, Best, ReplayThrough;
     double BestC, BestV;
     FILETIME BestStart;
     char History[OPT_MAX_PATH];
@@ -100,12 +100,53 @@ static int PrepareMmaGeometry(OptWorkflowStateStruct *Opt,
     return isfinite(*Volume) && *Volume > 0.0;
 }
 
+static int MmaReplayBudget(const OptConfigStruct *Config)
+{
+    char Path[OPT_MAX_PATH], Line[OPT_MAX_LINE];
+    int Solves = 0;
+    OptPathJoin(Path, sizeof(Path), Config -> MmaResumeFolder, Config -> SummaryFile);
+    FILE *F = fopen(Path, "r");
+    while (F && !Solves && fgets(Line, sizeof(Line), F))
+        sscanf(Line, "FinishReason,MMA solve budget reached,Iteration,%d", &Solves);
+    if (F) fclose(F);
+    return Solves > 0 && Solves < Config -> MaxIterations ? Solves : -1;
+}
+
+static int MmaInputsMatch(const char *Generated, const char *Archived)
+{
+    FILE *A = fopen(Generated, "rb"), *B = fopen(Archived, "rb");
+    char Left[16384], Right[16384];
+    size_t N;
+    int Ok = A && B;
+    while (Ok && (N = fread(Left, 1, sizeof(Left), A)) > 0)
+        Ok = fread(Right, 1, N, B) == N && !memcmp(Left, Right, N);
+    Ok = Ok && feof(A) && fgetc(B) == EOF && !ferror(A) && !ferror(B);
+    if (A) fclose(A);
+    if (B) fclose(B);
+    return Ok;
+}
+
 static int SolveMmaDesign(OptWorkflowStateStruct *Opt, OptMmaRunStruct *Run,
                            const char *RunFolder)
 {
     if (Run -> Solves >= Opt -> Config.MaxIterations)
         return FALSE;
     Opt -> CurrentIteration = ++Run -> Solves;
+    if (Run -> Solves <= Run -> ReplayThrough) {
+        OptConfigStruct Saved = Opt -> Config;
+        char Folder[OPT_MAX_PATH], Deck[OPT_MAX_PATH];
+        snprintf(Folder, sizeof(Folder), "%s/Run_%d", Saved.MmaResumeFolder, Run -> Solves);
+        OptPathJoin(Deck, sizeof(Deck), Folder, OptPathFileName(Saved.InpFile));
+        if (!AddAnsysStructuralDefinition(Opt) || !MmaInputsMatch(Saved.InpFile, Deck))
+            return FALSE; /* Never import displacements for a different deck. */
+        OptPathJoin(Deck, sizeof(Deck), Folder, AnsysDisplacementCsv);
+        strcpy(Opt -> Config.WorkDir, Folder);
+        OptPathJoin(Opt -> Config.DesignParametersFile, OPT_MAX_PATH, Folder, OptPathFileName(Saved.DesignParametersFile));
+        int Ok = AnsysResultIsCurrent(Opt, Deck) && ImportAnsysBenchmarkResults(Opt);
+        Opt -> Config = Saved;
+        strcpy(Opt -> TimeSimulationFinish, "replay");
+        return Ok && OrganizeResults(Opt, Folder, RunFolder, Run -> Solves);
+    }
     if (!RunSimulation(Opt))
         return FALSE;
     OptFormatNowHMS(Opt -> TimeSimulationFinish);
@@ -426,6 +467,12 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
                 2 * MMA_PROBE_COUNT + 2);
         return FALSE;
     }
+    OptPathJoin(R.History, sizeof(R.History), RunFolder, "MMAHistory.csv");
+    R.ReplayThrough = Opt -> Config.MmaResumeFolder[0] ? MmaReplayBudget(&Opt -> Config) : 0;
+    if (R.ReplayThrough < 0 || (R.ReplayThrough && OptFileExists(R.History))) {
+        fprintf(stderr, "MMA resume needs a completed budget-limited archive, a larger total budget and a new run folder.\n");
+        return FALSE;
+    }
     R.Vars = OptAllocZero((size_t) Total, sizeof(*R.Vars));
     R.X = OptAllocZero((size_t) Total * 6, sizeof(double));
     if (R.Vars == NULL || R.X == NULL)
@@ -442,7 +489,6 @@ static int RunAnsysMMAWorkflow(OptWorkflowStateStruct *Opt, const char *RunFolde
         R.X[i] = R.Previous[i] = R.Older[i] = Opt -> Config.InitialThickness;
         R.Move[i] = 0.05;
     }
-    OptPathJoin(R.History, sizeof(R.History), RunFolder, "MMAHistory.csv");
     if (!OptWriteLine(R.History, "Solve,Kind,Variable,ComplianceJ,VolumeM3,"
                         "PredictedImprovementJ,ThicknessChange,Status", FALSE) ||
         !InitLegacyDataFile(Opt) || !PrepareMmaGeometry(Opt, &R, &V) ||

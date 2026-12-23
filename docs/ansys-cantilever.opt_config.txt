@@ -34,6 +34,8 @@ poisson_ratio = 0.33
 # Use 0 or 3 for a separate SED comparison.
 optimization_algorithm = 1
 max_iterations = 50
+# To continue a completed MMA run, set mma_resume_folder to its archive
+# and increase max_iterations by the number of additional solves wanted.
 convergence_iterations = 3
 thickness_change_tolerance = 0.001
 initial_thickness = 0.1738

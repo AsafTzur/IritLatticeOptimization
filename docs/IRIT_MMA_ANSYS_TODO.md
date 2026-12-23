@@ -74,7 +74,8 @@ Before accepting the first feasible heterogeneous trial, the workflow uses
 another 12 solves to check its gradients. A first trial that passes all
 checks can therefore become the first accepted update at solve 26.
 The console reports the check number and phase. The checks count against
-the 50-solve cap. The `Run_N` folders contain all structural solves,
+the configured `max_iterations` budget (50 for this benchmark). The
+`Run_N` folders contain all structural solves,
 including the small gradient probes. `MMABest.csv` is available from the
 baseline onward. Its `Run` field identifies the archived accepted design
 to open. `MMAHistory.csv` identifies validation solves, rejected trials,
@@ -82,6 +83,30 @@ and accepted updates. The accepted designs use the configured baseline
 volume band. A validation
 failure ends the run with the last accepted solved design restored to
 `work_dir`.
+
+### Continue a completed MMA run
+
+Use the same launch configuration, working directory, optimizer settings,
+and Workbench model as the completed run. For 50 more structural solves
+after the 800-tile run, change these two settings in a copy of the
+configuration that launched it:
+
+```ini
+mma_resume_folder = C:\irit\Asaf\RUN\20261222_223611
+max_iterations = 100
+```
+
+Launch the rebuilt executable with that configuration. The source archive
+must end with `MMA solve budget reached`. The optimizer creates a new run
+folder and replays the original solve sequence, comparing each regenerated
+INP byte for byte before importing the archived ANSYS results. This
+reconstructs the baseline, gradients, thickness and move history, and
+convergence counters. Replay includes local geometry and gradient work.
+In the new summary, `replay` identifies reused results. Keep enough disk
+space for another copy of the original solve folders and the new solves.
+For this example the first new Workbench solve is 51, and the total limit
+is 100. Usual convergence and failure conditions still apply. Omit
+`mma_resume_folder` for a fresh optimization.
 
 ## Fixed-force ANSYS result contract
 

@@ -352,6 +352,15 @@ identifies probes, trials, and accepted designs. The [best design record](data/2
 counts the baseline among its 26 accepted designs. The full local archive
 is `C:\irit\Asaf\RUN\20261219_233841`.
 
+### Finer-lattice follow-up
+
+The subsequent finer-lattice run `20261222_223611` (December 22–23)
+also reached its 50-solve budget. Its `MMAHistory.csv` recorded 12
+passed gradient checks. `MMABest.csv` recorded 26 accepted designs
+including the baseline. Compliance fell from 5.371663 to 2.328312 J
+(56.66%), with a final volume ratio of 0.999769 in `Summary.csv`.
+The final accepted update still improved compliance.
+
 ## Evidence still needed
 
 - For the fixed-load ANSYS cantilever, compare force work, twice integrated

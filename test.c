@@ -568,8 +568,8 @@ static int RunWorkflow(OptWorkflowStateStruct *Opt)
     if (Opt -> Config.AnsysFixedForceY != 0.0 &&
         Opt -> Config.OptimizationAlgorithm == 1) {
 #ifdef HAVE_NLOPT
-        fprintf(stderr, "ANSYS MMA: using type-0 cross tiles with zero "
-                        "center shape to avoid a junction jump at equal radii.\n");
+        fprintf(stderr, "ANSYS MMA: type-0 cross tiles, zero center shape. Starting from %s.\n",
+                Opt -> Config.MmaResumeFolder[0] ? Opt -> Config.MmaResumeFolder : "uniform thickness");
         return RunAnsysMMAWorkflow(Opt, TargetBaseFolder);
 #else
         fprintf(stderr, "This executable was built without NLopt. Build the "

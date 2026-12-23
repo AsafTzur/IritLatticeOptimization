@@ -1,5 +1,29 @@
 # Session Handoff
 
+## 2026-12-23 — Extend an archived MMA run
+
+Added archive replay to the MMA workflow. The example in the
+[ANSYS checklist](../IRIT_MMA_ANSYS_TODO.md#continue-a-completed-mma-run)
+extends `20261222_223611` from 50 to at most 100 structural solves.
+Use the original 2 × 10 × 40 launch settings. The actual geometry header
+and all required solver files were checked. Source changes and verification
+are recorded in the [changelog](CHANGELOG.md#2026-12-23--continue-a-budget-limited-fixed-force-mma-run).
+The Release config at `C:\irit\irit\windowsVC2022\ntbin64\opt_config.txt`
+now selects this archive and budget. Rebuild Release x64 before using it.
+
+## 2026-12-22 — Allow user-selected MMA solve budgets
+
+Removed the parser ceiling identified below. The solve loop already uses
+the configured budget. Reviewed the validation and loop in source. The
+user requested no build during run `20261222_223611`. A rebuild is still
+needed to use a budget above 50. See the
+[changelog](CHANGELOG.md#2026-12-22--allow-larger-fixed-force-mma-solve-budgets).
+
+Monitored the existing executable through process exit on December 23.
+Its archive recorded `MMA solve budget reached` at solve 50, with 26
+accepted designs including the baseline. Reported completion in chat.
+Email delivery needs a configured outbound sender.
+
 ## 2026-12-22 — Publish the MMA junction fix and Beam1 benchmark
 
 Pushed the December 19 `test.c` fix in `9735044` on `feature/mma-ansys`.

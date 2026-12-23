@@ -39,6 +39,8 @@ use_microstructure_ffd = true
 # 1 = ANSYS, 2 = CalculiX
 simulation_type = 1
 max_iterations = 25
+# For fixed-force MMA only, set mma_resume_folder to a completed archive
+# and max_iterations to the total number of old and new structural solves.
 convergence_iterations = 3
 
 # -------------------------------------------------------------
